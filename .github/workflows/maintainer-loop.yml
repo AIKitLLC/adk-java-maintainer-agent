@@ -1,0 +1,84 @@
+name: ADK Java Maintainer Loop
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Execution mode"
+        required: true
+        default: "selfcheck"
+        type: choice
+        options:
+          - selfcheck
+          - detect-drift
+          - rebuild-and-rerun
+          - optimize-preview
+          - mcp-smoke
+      dry_run:
+        description: "Dry-run (read-only, never mutates fork)"
+        required: true
+        default: true
+        type: boolean
+      fork_dir:
+        description: "Optional local path to tuannx/adk-java checkout"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maintainer-loop-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  run-loop:
+    name: Run ADK Java maintainer loop
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      LOOP_MODE: ${{ inputs.mode }}
+      LOOP_DRY_RUN: ${{ inputs.dry_run }}
+      ADK_JAVA_FORK_DIR: ${{ inputs.fork_dir }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: pom.xml
+      - name: Compile maintainer agent
+        run: mvn -B -ntp -T 1C -DskipTests compile
+      - name: Execute requested mode
+        run: |
+          set -euo pipefail
+          case "${LOOP_MODE}" in
+            selfcheck)
+              java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --selfcheck
+              ;;
+            detect-drift)
+              java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --detect-drift
+              ;;
+            rebuild-and-rerun)
+              if [[ "${LOOP_DRY_RUN}" == "true" ]]; then
+                java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --rebuild-and-rerun --dry-run
+              else
+                java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --rebuild-and-rerun
+              fi
+              ;;
+            optimize-preview)
+              java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --selfcheck
+              ;;
+            mcp-smoke)
+              printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}\n' \
+                | java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --mcp-stdio
+              ;;
+            *)
+              echo "Unsupported mode: ${LOOP_MODE}" >&2
+              exit 2
+              ;;
+          esac
