@@ -30,41 +30,48 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * Zero-dependency OpenAI-compatible LLM client with primary Meta Model API routing
- * ({@code muse-ember-1.1} -&gt; {@code muse-ember-1.0} on {@code https://api.meta.ai/v1}) and
- * automatic fallback to OpenRouter and Gemini OpenAI-compatible endpoints.
+ * Zero-dependency OpenAI-compatible LLM client with primary DeepSeek Flash routing
+ * ({@code deepseek-flash} on {@code https://api.deepseek.com/v1}) and automatic fallback
+ * to OpenRouter and Gemini OpenAI-compatible endpoints.
  *
  * <p>Wire contract invariants:
  * <ul>
- *   <li>Meta primary credentials resolve from {@code META_API_KEY} with alias {@code MODEL_API_KEY}.</li>
- *   <li>Sends {@code max_tokens: 262144} and strictly omits {@code response_format} for Meta Muse.</li>
- *   <li>Fallback order: Meta Model API -&gt; OpenRouter ({@code OPENROUTER_API_KEY}) -&gt; Gemini ({@code GEMINI_API_KEY}).</li>
+ *   <li>DeepSeek primary credentials resolve from {@code DEEPSEEK_API_KEY}.</li>
+ *   <li>Base URL resolves from {@code OSM_DEEPSEEK_BASE_URL} or {@code DEEPSEEK_BASE_URL}
+ *       (default {@code https://api.deepseek.com/v1}).</li>
+ *   <li>Model chain resolves from {@code OSM_DEEPSEEK_MODELS}, {@code OSM_DEEPSEEK_MODEL}, or
+ *       {@code DEEPSEEK_MODEL} (default {@code deepseek-flash}).</li>
+ *   <li>Sends {@code max_tokens: 262144} and strictly omits {@code response_format} for DeepSeek
+ *       (avoids U+0020 space-replacement on non-JSON prompts).</li>
+ *   <li>Fallback order: DeepSeek Flash -&gt; OpenRouter ({@code OPENROUTER_API_KEY}) -&gt; Gemini ({@code GEMINI_API_KEY}).</li>
  *   <li>Never exposes API key values in readiness metadata or error messages.</li>
  * </ul>
  */
-public final class MetaMuseLlmClient {
+public final class DeepSeekFlashLlmClient {
 
-    public static final String PROVIDER_META = "meta-model-api";
+    public static final String PROVIDER_DEEPSEEK = "deepseek";
     public static final String PROVIDER_OPENROUTER = "openrouter";
     public static final String PROVIDER_GEMINI = "gemini";
 
-    public static final String DEFAULT_META_BASE_URL = "https://api.meta.ai/v1";
+    public static final String DEFAULT_DEEPSEEK_BASE_URL = "https://api.deepseek.com/v1";
     public static final String DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1";
     public static final String DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 
-    public static final List<String> DEFAULT_META_MODELS = List.of("muse-ember-1.1", "muse-ember-1.0");
-    public static final List<String> DEFAULT_OPENROUTER_MODELS = List.of("meta-llama/llama-3.3-70b-instruct:free");
+    public static final String DEFAULT_MODEL = "deepseek-flash";
+    public static final List<String> DEFAULT_DEEPSEEK_MODELS = List.of(DEFAULT_MODEL);
+    public static final List<String> DEFAULT_OPENROUTER_MODELS = List.of("deepseek/deepseek-chat-v3-0324:free");
     public static final List<String> DEFAULT_GEMINI_MODELS = List.of("gemini-2.5-flash");
 
     public static final int MAX_OUTPUT_TOKENS = 262_144;
-    public static final String PRIMARY_KEY_ENV = "META_API_KEY";
-    public static final String ALIAS_KEY_ENV = "MODEL_API_KEY";
+    public static final String PRIMARY_KEY_ENV = "DEEPSEEK_API_KEY";
     public static final String OPENROUTER_KEY_ENV = "OPENROUTER_API_KEY";
     public static final String GEMINI_KEY_ENV = "GEMINI_API_KEY";
 
-    public static final String MODELS_ENV = "OSM_META_MODELS";
-    public static final String SINGLE_MODEL_ENV = "OSM_META_MODEL";
-    public static final String BASE_URL_ENV = "OSM_META_BASE_URL";
+    public static final String MODELS_ENV = "OSM_DEEPSEEK_MODELS";
+    public static final String SINGLE_MODEL_ENV = "OSM_DEEPSEEK_MODEL";
+    public static final String ALIAS_MODEL_ENV = "DEEPSEEK_MODEL";
+    public static final String BASE_URL_ENV = "OSM_DEEPSEEK_BASE_URL";
+    public static final String ALIAS_BASE_URL_ENV = "DEEPSEEK_BASE_URL";
     public static final String OPENROUTER_BASE_URL_ENV = "OSM_OPENROUTER_BASE_URL";
     public static final String GEMINI_BASE_URL_ENV = "OSM_GEMINI_BASE_URL";
 
@@ -85,7 +92,7 @@ public final class MetaMuseLlmClient {
 
     public record ApiKeyResolution(String sourceEnv, String value) {}
 
-    public MetaMuseLlmClient(List<ProviderTarget> providers, Duration timeout) {
+    public DeepSeekFlashLlmClient(List<ProviderTarget> providers, Duration timeout) {
         this.providers = List.copyOf(providers);
         this.timeout = timeout == null ? Duration.ofSeconds(60) : timeout;
         this.httpClient = HttpClient.newBuilder()
@@ -93,14 +100,14 @@ public final class MetaMuseLlmClient {
                 .build();
     }
 
-    public static MetaMuseLlmClient fromEnv(Map<String, String> env) {
+    public static DeepSeekFlashLlmClient fromEnv(Map<String, String> env) {
         return fromEnv(env, Duration.ofSeconds(60));
     }
 
-    public static MetaMuseLlmClient fromEnv(Map<String, String> env, Duration timeout) {
+    public static DeepSeekFlashLlmClient fromEnv(Map<String, String> env, Duration timeout) {
         List<ProviderTarget> targets = new ArrayList<>();
         resolveApiKey(env).ifPresent(k -> targets.add(new ProviderTarget(
-                PROVIDER_META,
+                PROVIDER_DEEPSEEK,
                 resolveBaseUrl(env),
                 resolveModelChain(env),
                 k.value(),
@@ -129,11 +136,15 @@ public final class MetaMuseLlmClient {
                     false
             ));
         }
-        return new MetaMuseLlmClient(targets, timeout);
+        return new DeepSeekFlashLlmClient(targets, timeout);
     }
 
     public static String resolveBaseUrl(Map<String, String> env) {
-        return stripTrailingSlash(nonBlankOrDefault(env, BASE_URL_ENV, DEFAULT_META_BASE_URL));
+        String custom = nonBlank(env, BASE_URL_ENV);
+        if (custom == null) {
+            custom = nonBlank(env, ALIAS_BASE_URL_ENV);
+        }
+        return stripTrailingSlash(custom != null ? custom : DEFAULT_DEEPSEEK_BASE_URL);
     }
 
     public static List<String> resolveModelChain(Map<String, String> env) {
@@ -142,14 +153,17 @@ public final class MetaMuseLlmClient {
             raw = nonBlank(env, SINGLE_MODEL_ENV);
         }
         if (raw == null) {
-            return DEFAULT_META_MODELS;
+            raw = nonBlank(env, ALIAS_MODEL_ENV);
+        }
+        if (raw == null) {
+            return DEFAULT_DEEPSEEK_MODELS;
         }
         List<String> parsed = Arrays.stream(raw.split(","))
                 .map(String::trim)
                 .filter(s -> !s.isEmpty())
                 .distinct()
                 .toList();
-        return parsed.isEmpty() ? DEFAULT_META_MODELS : parsed;
+        return parsed.isEmpty() ? DEFAULT_DEEPSEEK_MODELS : parsed;
     }
 
     public static Optional<ApiKeyResolution> resolveApiKey(Map<String, String> env) {
@@ -157,25 +171,21 @@ public final class MetaMuseLlmClient {
         if (primary != null) {
             return Optional.of(new ApiKeyResolution(PRIMARY_KEY_ENV, primary));
         }
-        String alias = nonBlank(env, ALIAS_KEY_ENV);
-        if (alias != null) {
-            return Optional.of(new ApiKeyResolution(ALIAS_KEY_ENV, alias));
-        }
         return Optional.empty();
     }
 
     public static Map<String, Object> readiness(Map<String, String> env) {
-        Optional<ApiKeyResolution> meta = resolveApiKey(env);
+        Optional<ApiKeyResolution> deepseek = resolveApiKey(env);
         List<String> chain = resolveModelChain(env);
         Map<String, Object> info = new LinkedHashMap<>();
-        info.put("provider", PROVIDER_META);
+        info.put("provider", PROVIDER_DEEPSEEK);
         info.put("base_url", resolveBaseUrl(env));
         info.put("default_model", chain.getFirst());
         info.put("model_chain", chain);
         info.put("max_output_tokens", MAX_OUTPUT_TOKENS);
         info.put("omit_json_object_response_format", true);
-        info.put("api_key_present", meta.isPresent());
-        info.put("api_key_source", meta.map(ApiKeyResolution::sourceEnv).orElse("none"));
+        info.put("api_key_present", deepseek.isPresent());
+        info.put("api_key_source", deepseek.map(ApiKeyResolution::sourceEnv).orElse("none"));
         info.put("openrouter_configured", nonBlank(env, OPENROUTER_KEY_ENV) != null);
         info.put("gemini_configured", nonBlank(env, GEMINI_KEY_ENV) != null);
         return info;
@@ -193,14 +203,14 @@ public final class MetaMuseLlmClient {
                 Map.of("role", "user", "content", userPrompt == null ? "" : userPrompt)
         ));
         payload.put("max_tokens", MAX_OUTPUT_TOKENS);
-        // Meta Model API breaks on response_format: json_object; omit it strictly.
+        // DeepSeek Flash omits response_format: json_object to prevent U+0020 space-replacement on non-JSON prompts.
         return payload;
     }
 
     public CompletionResult complete(String systemPrompt, String userPrompt) throws IOException {
         if (providers.isEmpty()) {
             throw new IllegalStateException("No LLM API keys configured: set " + PRIMARY_KEY_ENV
-                    + ", " + ALIAS_KEY_ENV + ", " + OPENROUTER_KEY_ENV + ", or " + GEMINI_KEY_ENV);
+                    + ", " + OPENROUTER_KEY_ENV + ", or " + GEMINI_KEY_ENV);
         }
         IOException lastError = null;
         int attempts = 0;

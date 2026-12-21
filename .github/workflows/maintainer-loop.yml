@@ -20,10 +20,10 @@ on:
         required: false
         default: ""
         type: string
-      meta_models:
-        description: "Comma-separated Meta Model API fallback chain"
+      deepseek_models:
+        description: "Comma-separated DeepSeek model chain"
         required: false
-        default: "muse-ember-1.1,muse-ember-1.0"
+        default: "deepseek-flash"
         type: string
       dry_run:
         description: "Dry-run (read-only, never mutates fork)"
@@ -51,14 +51,21 @@ jobs:
     env:
       LOOP_MODE: ${{ inputs.mode }}
       ISSUE_NUMBER: ${{ inputs.issue_number }}
-      OSM_META_MODELS: ${{ inputs.meta_models }}
+      OSM_DEEPSEEK_MODELS: ${{ inputs.deepseek_models }}
+      DEEPSEEK_MODEL: deepseek-flash
       LOOP_DRY_RUN: ${{ inputs.dry_run }}
       LOOP_AUTO_MERGE: ${{ inputs.auto_merge }}
       UPSTREAM_REPO: google/adk-java
       FORK_REPO: tuannx/adk-java
       UPSTREAM_AUTOMATION: "false"
       GITHUB_TOKEN: ${{ github.token }}
-      HAS_META_KEY: ${{ secrets.META_API_KEY != '' }}
+      DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      OSM_GITHUB_APP_ID: ${{ secrets.OSM_GITHUB_APP_ID }}
+      OSM_GITHUB_APP_INSTALLATION_ID: ${{ secrets.OSM_GITHUB_APP_INSTALLATION_ID }}
+      OSM_GITHUB_APP_PRIVATE_KEY: ${{ secrets.OSM_GITHUB_APP_PRIVATE_KEY }}
+      HAS_DEEPSEEK_KEY: ${{ secrets.DEEPSEEK_API_KEY != '' }}
     steps:
       - name: Checkout adk-java-maintainer-agent
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -205,14 +212,14 @@ jobs:
 
           scan_path, out_path = sys.argv[1], sys.argv[2]
           dry_run = os.environ["LOOP_DRY_RUN"] == "true"
-          has_key = os.environ.get("HAS_META_KEY") == "true"
+          has_key = os.environ.get("HAS_DEEPSEEK_KEY") == "true"
           result = {
               "schema_version": "1.0",
               "project": "adk-java",
               "mode": "arcade-improve",
               "scan_path": scan_path,
               "dry_run": dry_run,
-              "meta_key_configured": has_key,
+              "deepseek_key_configured": has_key,
               "optimizer_mode": "preview" if (dry_run or not has_key) else "live",
               "upstream_automation": False,
               "arcade_version": "0.4.2",
@@ -233,7 +240,7 @@ jobs:
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
               fh.write("## ADK Java Maintainer — `arcade-improve`\n\n")
               fh.write(f"- **Scan path:** `{scan_path}` ({len(java_files)} `.java` files)\n")
-              fh.write(f"- **Optimizer mode:** `{result['optimizer_mode']}` (dry_run=`{dry_run}`, META_API_KEY=`{has_key}`)\n")
+              fh.write(f"- **Optimizer mode:** `{result['optimizer_mode']}` (dry_run=`{dry_run}`, DEEPSEEK_API_KEY=`{has_key}`)\n")
               fh.write(f"- **ARCADE CLI:** `{result['arcade_cli_status']}`\n")
           PY
               ;;

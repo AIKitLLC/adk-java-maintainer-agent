@@ -31,10 +31,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-class MetaMuseLlmClientTest {
+class DeepSeekFlashLlmClientTest {
 
     @Test
-    void metaPrimarySendsExactWirePayloadAndRespectsPrimaryKey() throws Exception {
+    void deepSeekPrimarySendsExactWirePayloadAndRespectsPrimaryKey() throws Exception {
         List<String> requestedModels = Collections.synchronizedList(new ArrayList<>());
         AtomicReference<String> lastAuth = new AtomicReference<>("");
         AtomicReference<String> lastBody = new AtomicReference<>("");
@@ -45,7 +45,7 @@ class MetaMuseLlmClientTest {
             lastAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
             lastBody.set(body);
             requestedModels.add(MiniJson.asString(MiniJson.parseObject(body).get("model"), ""));
-            byte[] ok = "{\"choices\":[{\"message\":{\"content\":\"meta-adk-ok\"}}]}".getBytes(StandardCharsets.UTF_8);
+            byte[] ok = "{\"choices\":[{\"message\":{\"content\":\"deepseek-adk-ok\"}}]}".getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, ok.length);
             try (var os = exchange.getResponseBody()) {
                 os.write(ok);
@@ -53,27 +53,25 @@ class MetaMuseLlmClientTest {
         });
         server.start();
         try {
-            String dummyPrimary = "meta-primary" + "-unit-value";
-            String dummyAlias = "meta-alias" + "-unit-value";
+            String dummyPrimary = "deepseek-primary" + "-unit-value";
             Map<String, String> env = Map.of(
-                    "META_API_KEY", dummyPrimary,
-                    "MODEL_API_KEY", dummyAlias,
-                    "OSM_META_BASE_URL", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"
+                    "DEEPSEEK_API_KEY", dummyPrimary,
+                    "OSM_DEEPSEEK_BASE_URL", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1"
             );
-            Map<String, Object> info = MetaMuseLlmClient.readiness(env);
-            assertEquals("meta-model-api", info.get("provider"));
-            assertEquals("muse-ember-1.1", info.get("default_model"));
+            Map<String, Object> info = DeepSeekFlashLlmClient.readiness(env);
+            assertEquals("deepseek", info.get("provider"));
+            assertEquals("deepseek-flash", info.get("default_model"));
             assertEquals(262_144, info.get("max_output_tokens"));
             assertEquals(true, info.get("omit_json_object_response_format"));
-            assertEquals("META_API_KEY", info.get("api_key_source"));
+            assertEquals("DEEPSEEK_API_KEY", info.get("api_key_source"));
             assertFalse(MiniJson.stringify(info).contains(dummyPrimary));
 
-            var result = MetaMuseLlmClient.fromEnv(env, Duration.ofSeconds(5)).complete("sys", "verify adk");
-            assertEquals("meta-model-api", result.provider());
-            assertEquals("muse-ember-1.1", result.model());
-            assertEquals("meta-adk-ok", result.content());
+            var result = DeepSeekFlashLlmClient.fromEnv(env, Duration.ofSeconds(5)).complete("sys", "verify adk");
+            assertEquals("deepseek", result.provider());
+            assertEquals("deepseek-flash", result.model());
+            assertEquals("deepseek-adk-ok", result.content());
             assertEquals(1, result.attempts());
-            assertEquals(List.of("muse-ember-1.1"), requestedModels);
+            assertEquals(List.of("deepseek-flash"), requestedModels);
             assertEquals("Bearer " + dummyPrimary, lastAuth.get());
             assertTrue(lastBody.get().contains("\"max_tokens\":262144"));
             assertFalse(lastBody.get().contains("\"response_format\""));
@@ -83,11 +81,11 @@ class MetaMuseLlmClientTest {
     }
 
     @Test
-    void fallsBackFromMetaToOpenRouterAndGemini() throws Exception {
+    void respectsDeepSeekAliasEnvOverridesAndFallsBackToOpenRouterAndGemini() throws Exception {
         List<String> calls = Collections.synchronizedList(new ArrayList<>());
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/meta/chat/completions", ex -> {
-            calls.add("meta:" + MiniJson.asString(MiniJson.parseObject(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).get("model"), ""));
+        server.createContext("/deepseek/chat/completions", ex -> {
+            calls.add("deepseek:" + MiniJson.asString(MiniJson.parseObject(new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).get("model"), ""));
             ex.sendResponseHeaders(503, -1);
             ex.close();
         });
@@ -108,18 +106,19 @@ class MetaMuseLlmClientTest {
         try {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
             Map<String, String> env = Map.of(
-                    "META_API_KEY", "dummy-meta-val",
+                    "DEEPSEEK_API_KEY", "dummy-deepseek-val",
+                    "DEEPSEEK_MODEL", "deepseek-flash",
+                    "DEEPSEEK_BASE_URL", base + "/deepseek",
                     "OPENROUTER_API_KEY", "dummy-or-val",
                     "GEMINI_API_KEY", "dummy-gem-val",
-                    "OSM_META_BASE_URL", base + "/meta",
                     "OSM_OPENROUTER_BASE_URL", base + "/openrouter",
                     "OSM_GEMINI_BASE_URL", base + "/gemini"
             );
-            var res = MetaMuseLlmClient.fromEnv(env, Duration.ofSeconds(5)).complete("sys", "fallback");
+            var res = DeepSeekFlashLlmClient.fromEnv(env, Duration.ofSeconds(5)).complete("sys", "fallback");
             assertEquals("gemini", res.provider());
             assertEquals("gemini-fallback-ok", res.content());
-            assertEquals(4, res.attempts());
-            assertEquals(List.of("meta:muse-ember-1.1", "meta:muse-ember-1.0", "openrouter", "gemini"), calls);
+            assertEquals(3, res.attempts());
+            assertEquals(List.of("deepseek:deepseek-flash", "openrouter", "gemini"), calls);
         } finally {
             server.stop(0);
         }

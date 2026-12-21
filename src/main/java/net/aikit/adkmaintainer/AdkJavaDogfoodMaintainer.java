@@ -117,7 +117,7 @@ public final class AdkJavaDogfoodMaintainer {
         AdkRuntimeModel.InMemorySessionService sessions = new AdkRuntimeModel.InMemorySessionService();
         AdkRuntimeModel.LlmAgent agent = new AdkRuntimeModel.LlmAgent(
                 "adk-java-maintainer",
-                "muse-ember-1.1",
+                DeepSeekFlashLlmClient.DEFAULT_MODEL,
                 "Maintain tuannx/adk-java safely; never write upstream.",
                 List.of(new AdkRuntimeModel.FunctionTool(
                         "ping", "Self-host health check", args -> Map.of("ok", true)))
@@ -140,7 +140,7 @@ public final class AdkJavaDogfoodMaintainer {
         out.put("fork_llm_agent_linked", bridge.llmAgentLinked());
         out.put("fork_runner_linked", bridge.runnerLinked());
         out.put("fork_session_service_linked", bridge.sessionServiceLinked());
-        out.put("llm_provider", MetaMuseLlmClient.readiness(System.getenv()));
+        out.put("llm_provider", DeepSeekFlashLlmClient.readiness(System.getenv()));
         out.put("gates", List.of(
                 Map.of("id", g1.gateId(), "passed", g1.passed(), "detail", g1.detail()),
                 Map.of("id", g2.gateId(), "passed", g2.passed(), "detail", g2.detail())

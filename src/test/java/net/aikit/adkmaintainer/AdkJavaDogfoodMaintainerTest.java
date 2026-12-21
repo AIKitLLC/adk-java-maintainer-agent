@@ -38,7 +38,7 @@ class AdkJavaDogfoodMaintainerTest {
         var sessions = new AdkRuntimeModel.InMemorySessionService();
         var agent = new AdkRuntimeModel.LlmAgent(
                 "adk-java-maintainer",
-                "muse-ember-1.1",
+                DeepSeekFlashLlmClient.DEFAULT_MODEL,
                 "Maintain tuannx/adk-java",
                 List.of(new AdkRuntimeModel.FunctionTool("probe", "Probe", args -> Map.of("ok", true)))
         );
