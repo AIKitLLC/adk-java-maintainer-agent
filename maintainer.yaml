@@ -56,6 +56,15 @@ rul_codegraph_mcp:
     - "McpToolset stdio tool invocation cleanup"
     - "Apache-2.0 license header compliance"
 
+llm_provider:
+  provider: "deepseek"
+  base_url: "https://api.deepseek.com/v1"
+  default_model: "deepseek-flash"
+  api_key_envs:
+    - "DEEPSEEK_API_KEY"
+  max_output_tokens: 262144
+  omit_json_object_response_format: true
+
 workspace:
   default_max_changed_files: 15
   default_max_changed_lines: 400
