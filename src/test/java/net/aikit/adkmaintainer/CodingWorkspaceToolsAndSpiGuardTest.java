@@ -91,8 +91,8 @@ class CodingWorkspaceToolsAndSpiGuardTest {
         assertFalse(Files.exists(modDir.resolve("Big.java")));
 
         // Hard max guard
-        assertThrows(IllegalArgumentException.class, () -> new CodingWorkspaceTools(tempDir, "core", 36, 400));
-        assertThrows(IllegalArgumentException.class, () -> new CodingWorkspaceTools(tempDir, "core", 15, 2001));
+        assertThrows(IllegalArgumentException.class, () -> new CodingWorkspaceTools(tempDir, "core", 101, 2000));
+        assertThrows(IllegalArgumentException.class, () -> new CodingWorkspaceTools(tempDir, "core", 50, 2001));
     }
 
     @Test

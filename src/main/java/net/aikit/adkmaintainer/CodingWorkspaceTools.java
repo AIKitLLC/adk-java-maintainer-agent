@@ -48,9 +48,9 @@ import java.util.stream.Stream;
  */
 public final class CodingWorkspaceTools {
 
-    public static final int DEFAULT_MAX_CHANGED_FILES = 15;
-    public static final int DEFAULT_MAX_CHANGED_LINES = 400;
-    public static final int HARD_MAX_CHANGED_FILES = 35;
+    public static final int DEFAULT_MAX_CHANGED_FILES = 50;
+    public static final int DEFAULT_MAX_CHANGED_LINES = 2000;
+    public static final int HARD_MAX_CHANGED_FILES = 100;
     public static final int HARD_MAX_CHANGED_LINES = 2000;
 
     private static final Set<String> IGNORED_DIRS = Set.of(".git", "target", "node_modules", ".dogfood-venv", ".runtime-cache", ".arcade-cache");
