@@ -10,20 +10,31 @@ on:
         type: choice
         options:
           - selfcheck
-          - detect-drift
-          - rebuild-and-rerun
-          - optimize-preview
-          - mcp-smoke
+          - sync-fork
+          - arcade-improve
+          - bug-fix-scaffold
+          - self-rebuild-rerun
+          - speed-loop
+      issue_number:
+        description: "Optional upstream google/adk-java issue number (for bug-fix-scaffold)"
+        required: false
+        default: ""
+        type: string
+      meta_models:
+        description: "Comma-separated Meta Model API fallback chain"
+        required: false
+        default: "muse-ember-1.1,muse-ember-1.0"
+        type: string
       dry_run:
         description: "Dry-run (read-only, never mutates fork)"
         required: true
         default: true
         type: boolean
-      fork_dir:
-        description: "Optional local path to tuannx/adk-java checkout"
+      auto_merge:
+        description: "Allow fork-only auto-merge audit flag (never upstream)"
         required: false
-        default: ""
-        type: string
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -36,49 +47,319 @@ jobs:
   run-loop:
     name: Run ADK Java maintainer loop
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       LOOP_MODE: ${{ inputs.mode }}
+      ISSUE_NUMBER: ${{ inputs.issue_number }}
+      OSM_META_MODELS: ${{ inputs.meta_models }}
       LOOP_DRY_RUN: ${{ inputs.dry_run }}
-      ADK_JAVA_FORK_DIR: ${{ inputs.fork_dir }}
+      LOOP_AUTO_MERGE: ${{ inputs.auto_merge }}
+      UPSTREAM_REPO: google/adk-java
+      FORK_REPO: tuannx/adk-java
+      UPSTREAM_AUTOMATION: "false"
+      GITHUB_TOKEN: ${{ github.token }}
+      HAS_META_KEY: ${{ secrets.META_API_KEY != '' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Checkout adk-java-maintainer-agent
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+          fetch-depth: 1
+
+      - name: Checkout target fork (tuannx/adk-java)
+        if: inputs.mode != 'selfcheck'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tuannx/adk-java
+          path: target-fork
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Set up JDK 21 (Maven cache)
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
           cache-dependency-path: pom.xml
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+
+      - name: Restore arcade-agent pip cache
+        if: inputs.mode == 'arcade-improve'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.cache/pip
+          key: arcade-agent-java-pip-${{ runner.os }}-0.4.2
+
+      - name: Install arcade-agent for arcade-improve mode
+        if: inputs.mode == 'arcade-improve'
+        run: pip install --quiet "arcade-agent==0.4.2" "tree-sitter-java==0.23.5"
+
       - name: Compile maintainer agent
-        run: mvn -B -ntp -T 1C -DskipTests compile
+        run: |
+          mkdir -p out
+          mvn -B -ntp -T 1C -DskipTests compile
+
       - name: Execute requested mode
         run: |
           set -euo pipefail
           case "${LOOP_MODE}" in
             selfcheck)
-              java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --selfcheck
+              java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --selfcheck | tee out/selfcheck.json
+              {
+                echo "## ADK Java Maintainer — selfcheck"
+                echo ""
+                echo '```json'
+                cat out/selfcheck.json
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
               ;;
-            detect-drift)
-              java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --detect-drift
+
+            sync-fork)
+              python3 - <<'PY'
+          import datetime, json, os, pathlib, urllib.request, urllib.error
+
+          upstream = os.environ["UPSTREAM_REPO"]
+          fork = os.environ["FORK_REPO"]
+          token = os.environ.get("GITHUB_TOKEN", "")
+          fork_owner = fork.split("/")[0]
+
+          def fetch_json(url):
+              headers = {"Accept": "application/vnd.github+json", "User-Agent": "adk-java-maintainer-agent"}
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      return json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as err:
+                  if err.code in (401, 403) and token:
+                      req2 = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "adk-java-maintainer-agent"})
+                      with urllib.request.urlopen(req2, timeout=20) as resp2:
+                          return json.loads(resp2.read().decode("utf-8"))
+                  raise
+
+          compare_url = f"https://api.github.com/repos/{fork}/compare/main...{upstream.split('/')[0]}:main"
+          data = fetch_json(compare_url)
+          behind_by = int(data.get("ahead_by", 0))
+          ahead_by = int(data.get("behind_by", 0))
+          fork_sha = (data.get("base_commit") or {}).get("sha", "")
+          upstream_sha = (data.get("merge_base_commit") or {}).get("sha", "")
+          commits = data.get("commits") or []
+          if commits:
+              upstream_sha = commits[-1].get("sha", upstream_sha)
+          lag_hours = 0.0
+          if behind_by > 0 and commits:
+              first_date = ((commits[0].get("commit") or {}).get("committer") or {}).get("date")
+              if first_date:
+                  dt = datetime.datetime.fromisoformat(first_date.replace("Z", "+00:00"))
+                  now = datetime.datetime.now(datetime.timezone.utc)
+                  lag_hours = round(max(0.0, (now - dt).total_seconds() / 3600.0), 2)
+
+          report = {
+              "schema_version": "1.0",
+              "project": "adk-java",
+              "mode": "sync-fork",
+              "dry_run": os.environ["LOOP_DRY_RUN"] == "true",
+              "upstream_repo": upstream,
+              "fork_repo": fork,
+              "upstream_automation": False,
+              "m_sync_lag": {
+                  "behind_commits": behind_by,
+                  "ahead_commits": ahead_by,
+                  "lag_hours": lag_hours,
+                  "fork_head_sha": fork_sha,
+                  "upstream_head_sha": upstream_sha,
+              },
+              "compare_url": compare_url,
+          }
+          pathlib.Path("out/sync-lag.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(report, indent=2))
+          summary = [
+              "## ADK Java Maintainer — `sync-fork` (`M-SYNC-LAG`)",
+              "",
+              f"- **Upstream (read-only):** `{upstream}` (`{upstream_sha[:12]}`)",
+              f"- **Fork:** `{fork}` (`{fork_sha[:12]}`)",
+              f"- **Behind upstream:** `{behind_by}` commit(s) / `{lag_hours}` hour(s)",
+              f"- **Ahead of upstream:** `{ahead_by}` commit(s)",
+              f"- **Dry-run:** `{report['dry_run']}` | **Upstream automation:** `false`",
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("\n".join(summary) + "\n")
+          PY
               ;;
-            rebuild-and-rerun)
-              if [[ "${LOOP_DRY_RUN}" == "true" ]]; then
-                java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --rebuild-and-rerun --dry-run
-              else
-                java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --rebuild-and-rerun
+
+            arcade-improve)
+              java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --selfcheck > out/selfcheck.json
+              SCAN_PATH="target-fork"
+              if [[ -d "target-fork/core/src/main/java" ]]; then
+                SCAN_PATH="target-fork/core/src/main/java"
               fi
+              ARCADE_OUT="out/arcade-l2-summary.json"
+              python3 - "$SCAN_PATH" "$ARCADE_OUT" <<'PY'
+          import json, os, pathlib, subprocess, sys
+
+          scan_path, out_path = sys.argv[1], sys.argv[2]
+          dry_run = os.environ["LOOP_DRY_RUN"] == "true"
+          has_key = os.environ.get("HAS_META_KEY") == "true"
+          result = {
+              "schema_version": "1.0",
+              "project": "adk-java",
+              "mode": "arcade-improve",
+              "scan_path": scan_path,
+              "dry_run": dry_run,
+              "meta_key_configured": has_key,
+              "optimizer_mode": "preview" if (dry_run or not has_key) else "live",
+              "upstream_automation": False,
+              "arcade_version": "0.4.2",
+          }
+          try:
+              proc = subprocess.run(
+                  ["arcade-agent", "--version"],
+                  capture_output=True, text=True, timeout=15
+              )
+              result["arcade_cli_status"] = proc.stdout.strip() or proc.stderr.strip() or f"exit={proc.returncode}"
+          except Exception as exc:
+              result["arcade_cli_status"] = f"unavailable: {exc}"
+
+          java_files = sorted(str(p) for p in pathlib.Path(scan_path).rglob("*.java"))
+          result["java_file_count"] = len(java_files)
+          pathlib.Path(out_path).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(result, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("## ADK Java Maintainer — `arcade-improve`\n\n")
+              fh.write(f"- **Scan path:** `{scan_path}` ({len(java_files)} `.java` files)\n")
+              fh.write(f"- **Optimizer mode:** `{result['optimizer_mode']}` (dry_run=`{dry_run}`, META_API_KEY=`{has_key}`)\n")
+              fh.write(f"- **ARCADE CLI:** `{result['arcade_cli_status']}`\n")
+          PY
               ;;
-            optimize-preview)
-              java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --selfcheck
+
+            bug-fix-scaffold)
+              java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --selfcheck > out/selfcheck.json
+              python3 - <<'PY'
+          import json, os, pathlib, urllib.request, urllib.error
+
+          upstream = os.environ["UPSTREAM_REPO"]
+          issue_num = os.environ.get("ISSUE_NUMBER", "").strip()
+          token = os.environ.get("GITHUB_TOKEN", "")
+
+          def fetch_json(url):
+              headers = {"Accept": "application/vnd.github+json", "User-Agent": "adk-java-maintainer-agent"}
+              if token:
+                  headers["Authorization"] = f"Bearer {token}"
+              req = urllib.request.Request(url, headers=headers)
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      return json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as err:
+                  if err.code in (401, 403) and token:
+                      req2 = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "adk-java-maintainer-agent"})
+                      with urllib.request.urlopen(req2, timeout=20) as resp2:
+                          return json.loads(resp2.read().decode("utf-8"))
+                  raise
+
+          lines = ["## ADK Java Maintainer — `bug-fix-scaffold` (read-only upstream)", ""]
+          if issue_num:
+              issue = fetch_json(f"https://api.github.com/repos/{upstream}/issues/{issue_num}")
+              lines.append(f"- **Issue:** `{upstream}#{issue_num}` — {issue.get('title', '')} (`{issue.get('state', '')}`)")
+              lines.append(f"- **URL:** {issue.get('html_url', '')}")
+          else:
+              issues = fetch_json(f"https://api.github.com/repos/{upstream}/issues?state=open&per_page=5")
+              lines.append(f"- **Top open items on `{upstream}` (read-only):**")
+              for item in issues:
+                  kind = "PR" if "pull_request" in item else "Issue"
+                  lines.append(f"  - [{kind}] `#{item.get('number')}`: {item.get('title', '')}")
+          lines.append(f"- **Dry-run:** `{os.environ['LOOP_DRY_RUN']}` | **Upstream automation:** `false`")
+          md = "\n".join(lines) + "\n"
+          pathlib.Path("out/fix-scaffold.md").write_text(md, encoding="utf-8")
+          print(md)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write(md)
+          PY
               ;;
-            mcp-smoke)
-              printf '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}\n{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}\n' \
-                | java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --mcp-stdio
+
+            self-rebuild-rerun)
+              if [[ "${LOOP_DRY_RUN}" == "true" ]]; then
+                java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --rebuild-and-rerun --dry-run | tee out/self-rebuild-rerun.json
+              else
+                java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --rebuild-and-rerun | tee out/self-rebuild-rerun.json
+              fi
+              {
+                echo "## ADK Java Maintainer — self-rebuild-rerun"
+                echo ""
+                echo '```json'
+                cat out/self-rebuild-rerun.json
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
               ;;
+
+            speed-loop)
+              python3 - <<'PY'
+          import json, os, pathlib, urllib.request, urllib.error
+
+          fork = os.environ["FORK_REPO"]
+          token = os.environ.get("GITHUB_TOKEN", "")
+          auto_merge_flag = os.environ.get("LOOP_AUTO_MERGE") == "true"
+          url = f"https://api.github.com/repos/{fork}/pulls?state=open&per_page=30"
+
+          headers = {"Accept": "application/vnd.github+json", "User-Agent": "adk-java-maintainer-agent"}
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+          try:
+              with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=20) as resp:
+                  prs = json.loads(resp.read().decode("utf-8"))
+          except urllib.error.HTTPError as err:
+              if err.code in (401, 403) and token:
+                  with urllib.request.urlopen(urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "adk-java-maintainer-agent"}), timeout=20) as resp2:
+                      prs = json.loads(resp2.read().decode("utf-8"))
+              else:
+                  raise
+
+          eligible = []
+          for pr in prs:
+              head_ref = (pr.get("head") or {}).get("ref", "")
+              if head_ref.startswith("auto/arcade-") or head_ref.startswith("auto/fix-"):
+                  eligible.append({
+                      "number": pr.get("number"),
+                      "head_ref": head_ref,
+                      "title": pr.get("title", ""),
+                      "draft": bool(pr.get("draft", False)),
+                  })
+
+          report = {
+              "schema_version": "1.0",
+              "project": "adk-java",
+              "mode": "speed-loop",
+              "fork_repo": fork,
+              "upstream_automation": False,
+              "auto_merge_flag": auto_merge_flag,
+              "open_fork_prs": len(prs),
+              "auto_branch_candidates": eligible,
+          }
+          pathlib.Path("out/speed-loop.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+          print(json.dumps(report, indent=2))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
+              fh.write("## ADK Java Maintainer — `speed-loop`\n\n")
+              fh.write(f"- **Fork:** `{fork}` | **Open PRs:** `{len(prs)}` | **Auto-branch candidates:** `{len(eligible)}`\n")
+              fh.write(f"- **Upstream automation:** `false` | **auto_merge flag:** `{auto_merge_flag}`\n")
+          PY
+              ;;
+
             *)
               echo "Unsupported mode: ${LOOP_MODE}" >&2
               exit 2
               ;;
           esac
+
+      - name: Upload maintainer loop artifacts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: adk-java-maintainer-loop-${{ inputs.mode }}
+          path: out/
+          if-no-files-found: ignore
+          retention-days: 14
