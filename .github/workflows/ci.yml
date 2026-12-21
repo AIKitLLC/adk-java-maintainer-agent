@@ -5,6 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,11 +29,6 @@ jobs:
           java-version: '21'
           cache: maven
           cache-dependency-path: pom.xml
-      - name: Restore cached rulite-mcp sidecar
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: ~/.local/bin/rulite-mcp
-          key: rulite-mcp-${{ runner.os }}-335377d12e39bdb2fb3679701c72936473c71ad2
       - name: Validate shell scripts
         run: |
           set -euo pipefail
@@ -40,6 +36,16 @@ jobs:
           bash -n scripts/install-fork-adk-java.sh
       - name: Build and verify (JDK 21)
         run: mvn -B -ntp -T 1C verify
+      - name: Vitals 20-Metric Simulation & 95%+ Cache Ratchet
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          java -cp target/classes net.aikit.adkmaintainer.VitalsSimulationRunner \
+            --baseline triage-state/vitals-baseline.json \
+            --output out/vitals-scorecard.json \
+            --summary-md "$GITHUB_STEP_SUMMARY" \
+            --min-cache-rate=95.0 \
+            --enforce-ratchet
 
   config-and-governance:
     name: Validate maintainer.yaml & governance
@@ -66,6 +72,8 @@ jobs:
           assert cfg["fork_repo"] == "tuannx/adk-java"
           assert cfg["upstream_automation"] is False
           assert cfg["upstream_approver"] == "tuannx"
+          assert cfg["llm_provider"]["provider"] == "deepseek"
+          assert cfg["llm_provider"]["default_model"] == "deepseek-flash"
           assert len(cfg["gates"]["vital_required"]) == 12
           assert cfg["merge_policy"]["fork_internal_auto_merge"]["target_scope"] == "fork_only"
           assert cfg["merge_policy"]["allow_cron_schedule"] is False

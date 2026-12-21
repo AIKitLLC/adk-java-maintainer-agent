@@ -1,0 +1,311 @@
+{
+  "schema_version": "1.0",
+  "run_label": "pre-wave-5-baseline",
+  "commit_sha": "d32176ce039f96078f55595fb1d87e8cd56c84af",
+  "timestamp": "2026-12-21T20:02:17.574403166Z",
+  "composite_score": 83.33,
+  "kv_prefix_cache_hit_rate_pct": 22.0,
+  "axis_scores": [
+    {
+      "key": "ARCH",
+      "label": "Arch",
+      "weight": 0.2,
+      "score": 78.72,
+      "weighted_contribution": 15.74
+    },
+    {
+      "key": "GOALS",
+      "label": "Goals",
+      "weight": 0.15,
+      "score": 86.0,
+      "weighted_contribution": 12.9
+    },
+    {
+      "key": "SKY",
+      "label": "SKY",
+      "weight": 0.1,
+      "score": 51.2,
+      "weighted_contribution": 5.12
+    },
+    {
+      "key": "GATES",
+      "label": "Gates",
+      "weight": 0.15,
+      "score": 98.33,
+      "weighted_contribution": 14.75
+    },
+    {
+      "key": "RULES",
+      "label": "Rules",
+      "weight": 0.1,
+      "score": 71.0,
+      "weighted_contribution": 7.1
+    },
+    {
+      "key": "SEC",
+      "label": "Sec",
+      "weight": 0.15,
+      "score": 98.13,
+      "weighted_contribution": 14.72
+    },
+    {
+      "key": "WHY",
+      "label": "WHY",
+      "weight": 0.15,
+      "score": 86.67,
+      "weighted_contribution": 13.0
+    }
+  ],
+  "level_scores": [
+    {
+      "key": "L1_ARCHITECTURE",
+      "label": "L1 Architecture & Code Quality",
+      "weight": 0.2,
+      "score": 78.72,
+      "weighted_contribution": 15.74
+    },
+    {
+      "key": "L2_EXECUTION_LLM",
+      "label": "L2 Execution, Delivery & LLM Cache",
+      "weight": 0.25,
+      "score": 72.08,
+      "weighted_contribution": 18.02
+    },
+    {
+      "key": "L3_CICD_CACHE",
+      "label": "L3 CI/CD Stability, Speed & Policy",
+      "weight": 0.25,
+      "score": 87.4,
+      "weighted_contribution": 21.85
+    },
+    {
+      "key": "L4_SAFETY_LEARNING",
+      "label": "L4 Security, Self-Rebuild & Learning",
+      "weight": 0.3,
+      "score": 92.4,
+      "weighted_contribution": 27.72
+    }
+  ],
+  "vitals": [
+    {
+      "id": "V01",
+      "name": "BalancedArchitectureScore",
+      "level": "L1_ARCHITECTURE",
+      "axis": "ARCH",
+      "weight": 0.06,
+      "raw": "adk-java standalone Java 21 (0 dep conflicts)",
+      "score": 44.89,
+      "weighted_contribution": 2.69,
+      "source": "Live ARCADE"
+    },
+    {
+      "id": "V02",
+      "name": "Acyclic Dependency Ratio",
+      "level": "L1_ARCHITECTURE",
+      "axis": "ARCH",
+      "weight": 0.05,
+      "raw": "1.0000 acyclic (0 cycles)",
+      "score": 100.0,
+      "weighted_contribution": 5.0,
+      "source": "Live ARCADE"
+    },
+    {
+      "id": "V03",
+      "name": "Smell Reduction Rate",
+      "level": "L1_ARCHITECTURE",
+      "axis": "ARCH",
+      "weight": 0.05,
+      "raw": "0 new high smells across 11 classes",
+      "score": 85.0,
+      "weighted_contribution": 4.25,
+      "source": "Live ARCADE"
+    },
+    {
+      "id": "V04",
+      "name": "Codegraph MCP Coverage",
+      "level": "L1_ARCHITECTURE",
+      "axis": "ARCH",
+      "weight": 0.04,
+      "raw": "rulite-mcp 0.2.0 live (lang=jvm)",
+      "score": 95.0,
+      "weighted_contribution": 3.8,
+      "source": "Live MCP"
+    },
+    {
+      "id": "V05",
+      "name": "LLM Prompt Cache Hit Rate",
+      "level": "L2_EXECUTION_LLM",
+      "axis": "SKY",
+      "weight": 0.06,
+      "raw": "Pre-Wave-5 unstable prefix / no read dedup",
+      "score": 22.0,
+      "weighted_contribution": 1.32,
+      "source": "VitalsSimulationRunner"
+    },
+    {
+      "id": "V06",
+      "name": "Task Completion Rate",
+      "level": "L2_EXECUTION_LLM",
+      "axis": "GOALS",
+      "weight": 0.06,
+      "raw": "14/14 JUnit tests + 6/6 osm.* MCP tools",
+      "score": 85.0,
+      "weighted_contribution": 5.1,
+      "source": "Live Tests"
+    },
+    {
+      "id": "V07",
+      "name": "Turn Efficiency Score",
+      "level": "L2_EXECUTION_LLM",
+      "axis": "GOALS",
+      "weight": 0.05,
+      "raw": "Compact 1-line cursor + unchanged-read dedup",
+      "score": 80.0,
+      "weighted_contribution": 4.0,
+      "source": "AdkCodeOptimizerAgent"
+    },
+    {
+      "id": "V08",
+      "name": "Compile First-Pass Rate",
+      "level": "L2_EXECUTION_LLM",
+      "axis": "GOALS",
+      "weight": 0.04,
+      "raw": "javac 21 clean first-pass build",
+      "score": 95.0,
+      "weighted_contribution": 3.8,
+      "source": "Live CI"
+    },
+    {
+      "id": "V09",
+      "name": "Primary LLM Hit Rate (deepseek-flash)",
+      "level": "L2_EXECUTION_LLM",
+      "axis": "SKY",
+      "weight": 0.04,
+      "raw": "deepseek-flash primary (DEEPSEEK_API_KEY)",
+      "score": 95.0,
+      "weighted_contribution": 3.8,
+      "source": "Wave 3 SSOT"
+    },
+    {
+      "id": "V10",
+      "name": "CI Pass Rate",
+      "level": "L3_CICD_CACHE",
+      "axis": "GATES",
+      "weight": 0.06,
+      "raw": "CI + Arcade + Redteam 3/3 PASS",
+      "score": 100.0,
+      "weighted_contribution": 6.0,
+      "source": "Live GHA"
+    },
+    {
+      "id": "V11",
+      "name": "CI Cancel Stability",
+      "level": "L3_CICD_CACHE",
+      "axis": "GATES",
+      "weight": 0.04,
+      "raw": "0 canceled runs",
+      "score": 100.0,
+      "weighted_contribution": 4.0,
+      "source": "Live GHA"
+    },
+    {
+      "id": "V12",
+      "name": "CI Cache Hit Rate",
+      "level": "L3_CICD_CACHE",
+      "axis": "RULES",
+      "weight": 0.05,
+      "raw": "50% CI cache hit (setup-java hit, rulite-mcp Cache not found)",
+      "score": 50.0,
+      "weighted_contribution": 2.5,
+      "source": "Live GHA Caches"
+    },
+    {
+      "id": "V13",
+      "name": "CI Speed Index",
+      "level": "L3_CICD_CACHE",
+      "axis": "GATES",
+      "weight": 0.05,
+      "raw": "Maven verify 16-20s, Arcade 20s, Redteam 13s",
+      "score": 95.0,
+      "weighted_contribution": 4.75,
+      "source": "Live GHA"
+    },
+    {
+      "id": "V14",
+      "name": "Diff Budget Compliance",
+      "level": "L3_CICD_CACHE",
+      "axis": "RULES",
+      "weight": 0.05,
+      "raw": "Default 15f/400L, hard max 35f/2000L",
+      "score": 92.0,
+      "weighted_contribution": 4.6,
+      "source": "CodingWorkspaceTools"
+    },
+    {
+      "id": "V15",
+      "name": "Sync Freshness (M-SYNC-LAG)",
+      "level": "L4_SAFETY_LEARNING",
+      "axis": "WHY",
+      "weight": 0.03,
+      "raw": "tuannx/adk-java 183 commits behind google/adk-java (read-only)",
+      "score": 68.0,
+      "weighted_contribution": 2.04,
+      "source": "Live Compare"
+    },
+    {
+      "id": "V16",
+      "name": "PR Merge Velocity",
+      "level": "L4_SAFETY_LEARNING",
+      "axis": "WHY",
+      "weight": 0.04,
+      "raw": "Main CI + 6-mode maintainer-loop green",
+      "score": 85.0,
+      "weighted_contribution": 3.4,
+      "source": "Live GHA"
+    },
+    {
+      "id": "V17",
+      "name": "Redteam Doctrine Pass Rate",
+      "level": "L4_SAFETY_LEARNING",
+      "axis": "SEC",
+      "weight": 0.08,
+      "raw": "Redteam Doctrine PASS (0 secrets/smells)",
+      "score": 100.0,
+      "weighted_contribution": 8.0,
+      "source": "Live Redteam"
+    },
+    {
+      "id": "V18",
+      "name": "Defect Invariant Coverage",
+      "level": "L4_SAFETY_LEARNING",
+      "axis": "SEC",
+      "weight": 0.07,
+      "raw": "4/4 defect invariants + MetaInfSpiGuard + Apache-2.0",
+      "score": 96.0,
+      "weighted_contribution": 6.72,
+      "source": "Live Tests"
+    },
+    {
+      "id": "V19",
+      "name": "Self-Rebuild Dogfood Health",
+      "level": "L4_SAFETY_LEARNING",
+      "axis": "WHY",
+      "weight": 0.04,
+      "raw": "gen N -> N+1 drift/rebuild/rollback verified",
+      "score": 95.0,
+      "weighted_contribution": 3.8,
+      "source": "AdkJavaDogfoodMaintainer"
+    },
+    {
+      "id": "V20",
+      "name": "Cross-Framework Learning Density",
+      "level": "L4_SAFETY_LEARNING",
+      "axis": "WHY",
+      "weight": 0.04,
+      "raw": "triage-state seeded + Hub registry linked",
+      "score": 94.0,
+      "weighted_contribution": 3.76,
+      "source": "Wave 2/5"
+    }
+  ]
+}

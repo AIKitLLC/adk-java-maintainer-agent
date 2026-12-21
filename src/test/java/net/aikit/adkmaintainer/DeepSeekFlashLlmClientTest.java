@@ -29,12 +29,13 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DeepSeekFlashLlmClientTest {
 
     @Test
-    void deepSeekPrimarySendsExactWirePayloadAndRespectsPrimaryKey() throws Exception {
+    void deepSeekPrimarySendsUserIdRoutingKeyParsesCacheTelemetryAndRespectsPrimaryKey() throws Exception {
         List<String> requestedModels = Collections.synchronizedList(new ArrayList<>());
         AtomicReference<String> lastAuth = new AtomicReference<>("");
         AtomicReference<String> lastBody = new AtomicReference<>("");
@@ -45,7 +46,17 @@ class DeepSeekFlashLlmClientTest {
             lastAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
             lastBody.set(body);
             requestedModels.add(MiniJson.asString(MiniJson.parseObject(body).get("model"), ""));
-            byte[] ok = "{\"choices\":[{\"message\":{\"content\":\"deepseek-adk-ok\"}}]}".getBytes(StandardCharsets.UTF_8);
+            byte[] ok = """
+                    {
+                      "choices":[{"message":{"content":"deepseek-adk-ok"}}],
+                      "usage":{
+                        "prompt_tokens":1000,
+                        "completion_tokens":50,
+                        "prompt_cache_hit_tokens":960,
+                        "prompt_cache_miss_tokens":40
+                      }
+                    }
+                    """.getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, ok.length);
             try (var os = exchange.getResponseBody()) {
                 os.write(ok);
@@ -61,6 +72,7 @@ class DeepSeekFlashLlmClientTest {
             Map<String, Object> info = DeepSeekFlashLlmClient.readiness(env);
             assertEquals("deepseek", info.get("provider"));
             assertEquals("deepseek-flash", info.get("default_model"));
+            assertEquals("osm-adk-java", info.get("cache_routing_key"));
             assertEquals(262_144, info.get("max_output_tokens"));
             assertEquals(true, info.get("omit_json_object_response_format"));
             assertEquals("DEEPSEEK_API_KEY", info.get("api_key_source"));
@@ -74,10 +86,32 @@ class DeepSeekFlashLlmClientTest {
             assertEquals(List.of("deepseek-flash"), requestedModels);
             assertEquals("Bearer " + dummyPrimary, lastAuth.get());
             assertTrue(lastBody.get().contains("\"max_tokens\":262144"));
+            assertTrue(lastBody.get().contains("\"user_id\":\"osm-adk-java\""));
             assertFalse(lastBody.get().contains("\"response_format\""));
+            assertNotNull(result.usage());
+            assertEquals(960, result.usage().promptCacheHitTokens());
+            assertEquals(40, result.usage().promptCacheMissTokens());
+            assertEquals(96.0, result.usage().cacheHitRatePct());
         } finally {
             server.stop(0);
         }
+    }
+
+    @Test
+    void parsesOpenAiCachedTokensAndGeminiUsageMetadata() {
+        var openAi = DeepSeekFlashLlmClient.parseUsage("""
+                {"usage":{"prompt_tokens":200,"completion_tokens":20,"prompt_tokens_details":{"cached_tokens":190}}}
+                """).orElseThrow();
+        assertEquals(190, openAi.promptCacheHitTokens());
+        assertEquals(10, openAi.promptCacheMissTokens());
+        assertEquals(95.0, openAi.cacheHitRatePct());
+
+        var gemini = DeepSeekFlashLlmClient.parseUsage("""
+                {"usageMetadata":{"promptTokenCount":400,"candidatesTokenCount":30,"cachedContentTokenCount":384}}
+                """).orElseThrow();
+        assertEquals(384, gemini.promptCacheHitTokens());
+        assertEquals(16, gemini.promptCacheMissTokens());
+        assertEquals(96.0, gemini.cacheHitRatePct());
     }
 
     @Test

@@ -16,8 +16,12 @@
 package net.aikit.adkmaintainer;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,20 +30,38 @@ import java.util.concurrent.ConcurrentHashMap;
 /**
  * Autonomous batched JSON tool-calling optimizer agent for {@code tuannx/adk-java}.
  *
- * <p>Features:
+ * <p>KV-Prefix Cache Optimization invariants (targeting {@code >= 95%} hit rate on DeepSeek Flash):
  * <ul>
- *   <li>Mandatory Turn-1 {@code rul-codegraph} blast-radius verification before edits.</li>
- *   <li>Batched JSON tool-call execution over {@link CodingWorkspaceTools} and optional codegraph tools.</li>
- *   <li>Module-subtree cooldown after consecutive failures to prevent thrashing.</li>
- *   <li>Structured lesson distillation ({@code LESSON-*}, {@code PROB-*}, {@code GATE-*}).</li>
+ *   <li>All static instructions and output schema live in immutable {@link #STATIC_SYSTEM_PREFIX}.</li>
+ *   <li>Task header and append-only {@code ## Execution History} remain byte-identical across turns.</li>
+ *   <li>Per-turn dynamic tail is a compact 1-line cursor ({@code Turn T/M | edits=E/F}).</li>
+ *   <li>Unchanged {@code read_file} observations are deduplicated into a 1-line
+ *       {@code [cache-ref: <path> unchanged since Turn K]} pointer and invalidated on any write.</li>
  * </ul>
  */
 public final class AdkCodeOptimizerAgent {
+
+    public static final String STATIC_SYSTEM_PREFIX = """
+            You are the ADK Java Maintainer Optimizer Agent for tuannx/adk-java (upstream google/adk-java is 100% read-only).
+            Return strictly ONE raw JSON object:
+            {"thought":"...","calls":[{"tool":"...","args":{...}}],"finish":false,"summary":""}
+            Rules:
+            - On Turn 1, invoke rul_graph_blast_radius before any mutating edit.
+            - Keep diffs minimal (default 15 files / 400 lines, hard max 35 files / 2000 lines).
+            - Preserve Apache License, Version 2.0 headers on every Java file.
+            - Never move, rename, or delete META-INF/spring.factories, META-INF/spring/*.imports, or META-INF/services/* classes.
+            - Never write secrets or token-like literals.
+            - Never repeat identical read_file calls for files marked [cache-ref: <path> unchanged since Turn K].
+            - Available workspace tools: list_files, search_code, read_file, edit_file, create_file, delete_file, move_file, revert_file, git_diff_summary.
+            - Available codegraph tools: rul_graph_blast_radius, rul_graph_lookup, rul_semantic_search.
+            """.strip();
 
     @FunctionalInterface
     public interface LlmTurnProvider {
         String complete(String systemPrompt, String userPrompt) throws IOException;
     }
+
+    public record ReadCacheEntry(String sha256, int firstTurn) {}
 
     public record DistilledLesson(
             String lessonId,
@@ -66,11 +88,12 @@ public final class AdkCodeOptimizerAgent {
 
     private final CodingWorkspaceTools workspaceTools;
     private final LlmTurnProvider llmProvider;
-    private final Map<String, Map<String, Object>> codegraphHandlers;
+    private final Map<String, AdkRuntimeModel.FunctionTool> codegraphTools;
     private final int maxTurns;
     private final int cooldownThreshold;
     private final Map<String, Integer> consecutiveFailuresByModule = new ConcurrentHashMap<>();
     private final List<DistilledLesson> lessons = new ArrayList<>();
+    private final Map<String, ReadCacheEntry> readCache = new LinkedHashMap<>();
 
     public AdkCodeOptimizerAgent(
             CodingWorkspaceTools workspaceTools,
@@ -81,12 +104,60 @@ public final class AdkCodeOptimizerAgent {
     ) {
         this.workspaceTools = workspaceTools;
         this.llmProvider = llmProvider;
-        this.codegraphHandlers = new LinkedHashMap<>();
-        if (codegraphTools != null) {
-            codegraphTools.forEach((name, tool) -> this.codegraphHandlers.put(name, Map.of("tool", tool)));
-        }
+        this.codegraphTools = codegraphTools == null ? Map.of() : new LinkedHashMap<>(codegraphTools);
         this.maxTurns = Math.max(1, maxTurns);
         this.cooldownThreshold = Math.max(1, cooldownThreshold);
+    }
+
+    /**
+     * Renders a KV-cache-friendly turn prompt: immutable task header + append-only execution history
+     * + ultra-compact 1-line dynamic cursor at the very end.
+     */
+    public static String buildTurnPrompt(
+            String moduleSubtree,
+            String taskPrompt,
+            int turn,
+            int maxTurns,
+            int editsApplied,
+            int maxFiles,
+            List<String> history
+    ) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("## Task Context\n");
+        sb.append("Module: ").append(normalizeModule(moduleSubtree)).append('\n');
+        sb.append("Task: ").append(taskPrompt == null ? "" : taskPrompt.trim()).append('\n');
+        sb.append("\n## Execution History\n");
+        for (String entry : history) {
+            sb.append(entry).append('\n');
+        }
+        sb.append("\nTurn ").append(turn).append('/').append(maxTurns)
+                .append(" | edits=").append(editsApplied).append('/').append(maxFiles);
+        return sb.toString();
+    }
+
+    /**
+     * Deduplicates unchanged {@code read_file} outputs into a compact pointer line so repeated
+     * reads never pollute the uncached tail of subsequent turns.
+     */
+    public String deduplicateReadObservation(String path, String content, int turn) {
+        String normPath = path == null ? "" : path.trim().replace('\\', '/');
+        String hash = sha256(content == null ? "" : content);
+        ReadCacheEntry prev = readCache.get(normPath);
+        if (prev != null && prev.sha256().equals(hash)) {
+            return "[cache-ref: " + normPath + " unchanged since Turn " + prev.firstTurn() + "]";
+        }
+        readCache.put(normPath, new ReadCacheEntry(hash, turn));
+        return content == null ? "" : content;
+    }
+
+    public void invalidateReadCache(String path) {
+        if (path != null) {
+            readCache.remove(path.trim().replace('\\', '/'));
+        }
+    }
+
+    public void clearReadCache() {
+        readCache.clear();
     }
 
     public boolean isModuleInCooldown(String moduleSubtree) {
@@ -118,29 +189,27 @@ public final class AdkCodeOptimizerAgent {
             );
         }
 
+        clearReadCache();
         List<String> errors = new ArrayList<>();
         List<DistilledLesson> runLessons = new ArrayList<>();
-        StringBuilder transcript = new StringBuilder();
-        transcript.append("Task for module ").append(mod).append(": ").append(taskPrompt).append('\n');
+        List<String> history = new ArrayList<>();
 
         boolean blastRadiusDone = !requireTurn1BlastRadius;
         int toolCallsExecuted = 0;
         int turnsExecuted = 0;
+        int editsApplied = 0;
         boolean finished = false;
         String finalSummary = "";
 
-        String systemPrompt = """
-                You are the ADK Java Maintainer Optimizer Agent for tuannx/adk-java.
-                Return a strict JSON object: {"thought":"...","calls":[{"tool":"...","args":{...}}],"finish":false,"summary":""}.
-                On Turn 1, invoke rul_graph_blast_radius before any mutating edit.
-                Keep changes minimal, preserve Apache-2.0 headers and META-INF SPI registrations.
-                """;
-
         for (int turn = 1; turn <= maxTurns; turn++) {
             turnsExecuted = turn;
+            String turnPrompt = buildTurnPrompt(
+                    mod, taskPrompt, turn, maxTurns, editsApplied,
+                    CodingWorkspaceTools.DEFAULT_MAX_CHANGED_FILES, history
+            );
             String rawReply;
             try {
-                rawReply = llmProvider.complete(systemPrompt, transcript.toString());
+                rawReply = llmProvider.complete(STATIC_SYSTEM_PREFIX, turnPrompt);
             } catch (IOException e) {
                 errors.add("LLM turn " + turn + " failed: " + e.getMessage());
                 recordFailure(mod);
@@ -152,7 +221,7 @@ public final class AdkCodeOptimizerAgent {
                 parsed = MiniJson.parseObject(extractJsonObject(rawReply));
             } catch (IllegalArgumentException e) {
                 errors.add("Turn " + turn + " invalid JSON response: " + e.getMessage());
-                transcript.append("ERROR: Respond with valid JSON object.\n");
+                history.add("T" + turn + " ERROR: Respond with valid JSON object.");
                 continue;
             }
 
@@ -169,18 +238,28 @@ public final class AdkCodeOptimizerAgent {
                 if (isMutatingTool(toolName) && !blastRadiusDone) {
                     String msg = "ERROR: Turn-1 rul_graph_blast_radius required before mutating tool '" + toolName + "'";
                     errors.add(msg);
-                    transcript.append("TOOL ").append(toolName).append(" -> ").append(msg).append('\n');
+                    history.add("T" + turn + " " + toolName + " -> " + msg);
                     continue;
                 }
 
                 CodingWorkspaceTools.ToolResult result = invokeTool(toolName, args);
                 if (!result.ok()) {
                     errors.add(toolName + ": " + result.output());
+                } else if (isMutatingTool(toolName)) {
+                    editsApplied++;
+                    invalidateReadCache(MiniJson.asString(args.get("path"), MiniJson.asString(args.get("source"), "")));
+                    if (args.containsKey("destination")) {
+                        invalidateReadCache(MiniJson.asString(args.get("destination"), ""));
+                    }
+                } else if ("revert_file".equals(toolName)) {
+                    invalidateReadCache(MiniJson.asString(args.get("path"), ""));
                 }
-                transcript.append("TOOL ").append(toolName)
-                        .append(" ok=").append(result.ok())
-                        .append(" output=").append(truncate(result.output(), 400))
-                        .append('\n');
+
+                String observed = result.output();
+                if (result.ok() && "read_file".equals(toolName)) {
+                    observed = deduplicateReadObservation(MiniJson.asString(args.get("path"), ""), observed, turn);
+                }
+                history.add("T" + turn + " " + toolName + " ok=" + result.ok() + " " + truncate(observed, 400));
             }
 
             if (MiniJson.asBoolean(parsed.get("finish"), false)) {
@@ -216,10 +295,9 @@ public final class AdkCodeOptimizerAgent {
     }
 
     private CodingWorkspaceTools.ToolResult invokeTool(String toolName, Map<String, Object> args) {
-        Map<String, Object> entry = codegraphHandlers.get(toolName);
-        if (entry != null) {
+        AdkRuntimeModel.FunctionTool tool = codegraphTools.get(toolName);
+        if (tool != null) {
             try {
-                AdkRuntimeModel.FunctionTool tool = (AdkRuntimeModel.FunctionTool) entry.get("tool");
                 return new CodingWorkspaceTools.ToolResult(true, MiniJson.stringify(tool.invoke(args)));
             } catch (Exception e) {
                 return new CodingWorkspaceTools.ToolResult(false, "ERROR: " + e.getMessage());
@@ -277,6 +355,15 @@ public final class AdkCodeOptimizerAgent {
             }
         }
         return trimmed;
+    }
+
+    private static String sha256(String text) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return HexFormat.of().formatHex(md.digest(text.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 unavailable", e);
+        }
     }
 
     private static String truncate(String s, int max) {

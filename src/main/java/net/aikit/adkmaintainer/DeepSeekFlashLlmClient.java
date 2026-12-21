@@ -41,8 +41,12 @@ import java.util.Optional;
  *       (default {@code https://api.deepseek.com/v1}).</li>
  *   <li>Model chain resolves from {@code OSM_DEEPSEEK_MODELS}, {@code OSM_DEEPSEEK_MODEL}, or
  *       {@code DEEPSEEK_MODEL} (default {@code deepseek-flash}).</li>
+ *   <li>Sends {@code "user_id": "osm-adk-java"} for DeepSeek KV-prefix cache affinity.</li>
  *   <li>Sends {@code max_tokens: 262144} and strictly omits {@code response_format} for DeepSeek
  *       (avoids U+0020 space-replacement on non-JSON prompts).</li>
+ *   <li>Parses cache telemetry from DeepSeek ({@code prompt_cache_hit_tokens} /
+ *       {@code prompt_cache_miss_tokens}), OpenAI ({@code prompt_tokens_details.cached_tokens}),
+ *       and Gemini ({@code usageMetadata.cachedContentTokenCount}).</li>
  *   <li>Fallback order: DeepSeek Flash -&gt; OpenRouter ({@code OPENROUTER_API_KEY}) -&gt; Gemini ({@code GEMINI_API_KEY}).</li>
  *   <li>Never exposes API key values in readiness metadata or error messages.</li>
  * </ul>
@@ -58,6 +62,7 @@ public final class DeepSeekFlashLlmClient {
     public static final String DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai";
 
     public static final String DEFAULT_MODEL = "deepseek-flash";
+    public static final String DEFAULT_CACHE_ROUTING_KEY = "osm-adk-java";
     public static final List<String> DEFAULT_DEEPSEEK_MODELS = List.of(DEFAULT_MODEL);
     public static final List<String> DEFAULT_OPENROUTER_MODELS = List.of("deepseek/deepseek-chat-v3-0324:free");
     public static final List<String> DEFAULT_GEMINI_MODELS = List.of("gemini-2.5-flash");
@@ -88,7 +93,35 @@ public final class DeepSeekFlashLlmClient {
             boolean omitResponseFormat
     ) {}
 
-    public record CompletionResult(String provider, String model, String content, int attempts) {}
+    public record LlmUsage(
+            int promptTokens,
+            int completionTokens,
+            int promptCacheHitTokens,
+            int promptCacheMissTokens
+    ) {
+        public double cacheHitRatePct() {
+            int total = promptCacheHitTokens + promptCacheMissTokens;
+            if (total <= 0) {
+                total = promptTokens;
+            }
+            if (total <= 0) {
+                return 0.0;
+            }
+            return Math.round(((double) promptCacheHitTokens / total) * 10_000.0) / 100.0;
+        }
+    }
+
+    public record CompletionResult(
+            String provider,
+            String model,
+            String content,
+            int attempts,
+            LlmUsage usage
+    ) {
+        public CompletionResult(String provider, String model, String content, int attempts) {
+            this(provider, model, content, attempts, null);
+        }
+    }
 
     public record ApiKeyResolution(String sourceEnv, String value) {}
 
@@ -182,6 +215,7 @@ public final class DeepSeekFlashLlmClient {
         info.put("base_url", resolveBaseUrl(env));
         info.put("default_model", chain.getFirst());
         info.put("model_chain", chain);
+        info.put("cache_routing_key", DEFAULT_CACHE_ROUTING_KEY);
         info.put("max_output_tokens", MAX_OUTPUT_TOKENS);
         info.put("omit_json_object_response_format", true);
         info.put("api_key_present", deepseek.isPresent());
@@ -196,6 +230,15 @@ public final class DeepSeekFlashLlmClient {
             String systemPrompt,
             String userPrompt
     ) {
+        return buildChatCompletionsPayload(model, systemPrompt, userPrompt, DEFAULT_CACHE_ROUTING_KEY);
+    }
+
+    public static Map<String, Object> buildChatCompletionsPayload(
+            String model,
+            String systemPrompt,
+            String userPrompt,
+            String cacheRoutingKey
+    ) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("model", model);
         payload.put("messages", List.of(
@@ -203,11 +246,56 @@ public final class DeepSeekFlashLlmClient {
                 Map.of("role", "user", "content", userPrompt == null ? "" : userPrompt)
         ));
         payload.put("max_tokens", MAX_OUTPUT_TOKENS);
+        if (cacheRoutingKey != null && !cacheRoutingKey.isBlank()) {
+            payload.put("user_id", cacheRoutingKey.trim());
+        }
         // DeepSeek Flash omits response_format: json_object to prevent U+0020 space-replacement on non-JSON prompts.
         return payload;
     }
 
+    /**
+     * Parses cache telemetry from DeepSeek native (`prompt_cache_hit_tokens` / `prompt_cache_miss_tokens`),
+     * OpenAI (`prompt_tokens_details.cached_tokens`), or Gemini (`usageMetadata.cachedContentTokenCount`).
+     */
+    public static Optional<LlmUsage> parseUsage(String responseBody) {
+        if (responseBody == null || responseBody.isBlank()) {
+            return Optional.empty();
+        }
+        Map<String, Object> root = MiniJson.parseObject(responseBody);
+        Map<String, Object> usage = MiniJson.asObject(root.get("usage"));
+        if (!usage.isEmpty()) {
+            int promptTokens = MiniJson.asInt(usage.get("prompt_tokens"), 0);
+            int completionTokens = MiniJson.asInt(usage.get("completion_tokens"), 0);
+            if (usage.containsKey("prompt_cache_hit_tokens") || usage.containsKey("prompt_cache_miss_tokens")) {
+                int hit = MiniJson.asInt(usage.get("prompt_cache_hit_tokens"), 0);
+                int miss = MiniJson.asInt(usage.get("prompt_cache_miss_tokens"), Math.max(0, promptTokens - hit));
+                return Optional.of(new LlmUsage(promptTokens > 0 ? promptTokens : hit + miss, completionTokens, hit, miss));
+            }
+            Map<String, Object> details = MiniJson.asObject(usage.get("prompt_tokens_details"));
+            if (!details.isEmpty() && details.containsKey("cached_tokens")) {
+                int cached = MiniJson.asInt(details.get("cached_tokens"), 0);
+                int miss = Math.max(0, promptTokens - cached);
+                return Optional.of(new LlmUsage(promptTokens, completionTokens, cached, miss));
+            }
+            return Optional.of(new LlmUsage(promptTokens, completionTokens, 0, promptTokens));
+        }
+
+        Map<String, Object> geminiMeta = MiniJson.asObject(root.get("usageMetadata"));
+        if (!geminiMeta.isEmpty()) {
+            int promptTokens = MiniJson.asInt(geminiMeta.get("promptTokenCount"), 0);
+            int completionTokens = MiniJson.asInt(geminiMeta.get("candidatesTokenCount"), 0);
+            int cached = MiniJson.asInt(geminiMeta.get("cachedContentTokenCount"), 0);
+            int miss = Math.max(0, promptTokens - cached);
+            return Optional.of(new LlmUsage(promptTokens, completionTokens, cached, miss));
+        }
+        return Optional.empty();
+    }
+
     public CompletionResult complete(String systemPrompt, String userPrompt) throws IOException {
+        return complete(systemPrompt, userPrompt, DEFAULT_CACHE_ROUTING_KEY);
+    }
+
+    public CompletionResult complete(String systemPrompt, String userPrompt, String cacheRoutingKey) throws IOException {
         if (providers.isEmpty()) {
             throw new IllegalStateException("No LLM API keys configured: set " + PRIMARY_KEY_ENV
                     + ", " + OPENROUTER_KEY_ENV + ", or " + GEMINI_KEY_ENV);
@@ -216,9 +304,10 @@ public final class DeepSeekFlashLlmClient {
         int attempts = 0;
         for (ProviderTarget target : providers) {
             URI endpoint = URI.create(target.baseUrl() + "/chat/completions");
+            String routingKey = PROVIDER_DEEPSEEK.equals(target.provider()) ? cacheRoutingKey : null;
             for (String model : target.models()) {
                 attempts++;
-                String body = MiniJson.stringify(buildChatCompletionsPayload(model, systemPrompt, userPrompt));
+                String body = MiniJson.stringify(buildChatCompletionsPayload(model, systemPrompt, userPrompt, routingKey));
                 HttpRequest request = HttpRequest.newBuilder(endpoint)
                         .timeout(timeout)
                         .header("Authorization", "Bearer " + target.apiKey())
@@ -232,7 +321,8 @@ public final class DeepSeekFlashLlmClient {
                     if (status >= 200 && status < 300) {
                         String content = extractAssistantContent(response.body());
                         if (content != null && !content.isBlank()) {
-                            return new CompletionResult(target.provider(), model, content, attempts);
+                            LlmUsage usage = parseUsage(response.body()).orElse(null);
+                            return new CompletionResult(target.provider(), model, content, attempts, usage);
                         }
                         lastError = new IOException(target.provider() + " returned empty content for " + model);
                     } else {
