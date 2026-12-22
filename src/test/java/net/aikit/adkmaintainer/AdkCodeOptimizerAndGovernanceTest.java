@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -95,6 +96,79 @@ class AdkCodeOptimizerAndGovernanceTest {
         var skipped = agent.runTask("core", "should skip", true);
         assertTrue(skipped.skippedDueToCooldown());
         assertFalse(skipped.completed());
+    }
+
+    @Test
+    void optimizerStopsEarlyOnStagnationRevertsDirtyEditsAndRotatesToNextTarget(@TempDir Path tempDir) throws Exception {
+        Path modDir = tempDir.resolve("core/src/main/java/com/example");
+        Files.createDirectories(modDir);
+        Path stalledFile = modDir.resolve("Stalled.java");
+        Path healthyFile = modDir.resolve("Healthy.java");
+        Files.writeString(stalledFile, APACHE_HEADER + "package com.example;\nclass Stalled { int v = 1; }\n", StandardCharsets.UTF_8);
+        Files.writeString(healthyFile, APACHE_HEADER + "package com.example;\nclass Healthy { int v = 1; }\n", StandardCharsets.UTF_8);
+
+        CodingWorkspaceTools tools = new CodingWorkspaceTools(tempDir, "core");
+        AtomicInteger call = new AtomicInteger();
+        AdkCodeOptimizerAgent agent = new AdkCodeOptimizerAgent(
+                tools,
+                (sys, usr) -> {
+                    int c = call.incrementAndGet();
+                    if (usr.contains("Module: stalled")) {
+                        // Turn 1 makes a speculative edit, turns 2-4 fail/repeat with zero progress -> early-stop at 3 stagnant turns
+                        if (c == 1) {
+                            return "{\"calls\":[{\"tool\":\"edit_file\",\"args\":{\"path\":\"core/src/main/java/com/example/Stalled.java\",\"target\":\"int v = 1;\",\"replacement\":\"int v = 99;\"}}],\"finish\":false}";
+                        }
+                        return "{\"calls\":[{\"tool\":\"search_code\",\"args\":{\"query\":\"Stalled\",\"path\":\"core\"}}],\"finish\":false}";
+                    }
+                    return "{\"calls\":[{\"tool\":\"edit_file\",\"args\":{\"path\":\"core/src/main/java/com/example/Healthy.java\",\"target\":\"int v = 1;\",\"replacement\":\"int v = 2;\"}}],\"finish\":true,\"summary\":\"fixed Healthy\"}";
+                },
+                Map.of(),
+                10,
+                2,
+                3
+        );
+
+        var batch = agent.runTargetsWithRotation(List.of(
+                new AdkCodeOptimizerAgent.TargetTask("stalled", "Try stalled refactor", false),
+                new AdkCodeOptimizerAgent.TargetTask("healthy", "Fix Healthy class", false)
+        ));
+        assertEquals(2, batch.totalTargets());
+        assertEquals(1, batch.stagnantTargets());
+        assertEquals(1, batch.completedTargets());
+        assertEquals("STAGNANT_EARLY_STOP", batch.diagnoses().get(0).status());
+        assertTrue(batch.diagnoses().get(0).revertedFiles() >= 1);
+        assertEquals("COMPLETED", batch.diagnoses().get(1).status());
+        assertTrue(batch.results().get(0).turnsExecuted() < 10, "Must stop early well before maxTurns=10");
+        assertTrue(Files.readString(stalledFile, StandardCharsets.UTF_8).contains("int v = 1;"), "Stagnant target edits must be reverted");
+        assertTrue(Files.readString(healthyFile, StandardCharsets.UTF_8).contains("int v = 2;"), "Rotated target must succeed");
+    }
+
+    @Test
+    void cliSupportsDogfoodSelfArcadeImproveBugFixAndBlocksUpstream(@TempDir Path tempDir) throws Exception {
+        Path outJson = tempDir.resolve("report.json");
+        Path outMd = tempDir.resolve("report.md");
+
+        int rcDogfood = AdkCodeOptimizerAgent.runCli(new String[]{
+                "--mode", "dogfood-self",
+                "--repo-root", ".",
+                "--dry-run",
+                "--output-json", outJson.toString(),
+                "--output-md", outMd.toString()
+        });
+        assertEquals(0, rcDogfood);
+        var report = MiniJson.parseObject(Files.readString(outJson, StandardCharsets.UTF_8));
+        assertEquals("dogfood-self", report.get("mode"));
+        assertEquals("AIKitLLC/adk-java-maintainer-agent", report.get("target_repo"));
+        assertEquals(false, report.get("upstream_automation"));
+        assertTrue(Files.readString(outMd, StandardCharsets.UTF_8).contains("dogfood-self"));
+
+        // Upstream google/adk-java target MUST hard-abort (exit code 3)
+        int rcUpstream = AdkCodeOptimizerAgent.runCli(new String[]{
+                "--mode", "bug-fix",
+                "--target-repo", "google/adk-java",
+                "--dry-run"
+        });
+        assertEquals(3, rcUpstream);
     }
 
     @Test

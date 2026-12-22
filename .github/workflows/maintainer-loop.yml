@@ -12,11 +12,18 @@ on:
           - selfcheck
           - sync-fork
           - arcade-improve
+          - bug-fix
           - bug-fix-scaffold
+          - dogfood-self
           - self-rebuild-rerun
           - speed-loop
       issue_number:
-        description: "Optional upstream google/adk-java issue number (for bug-fix-scaffold)"
+        description: "Optional upstream google/adk-java issue number (for bug-fix / bug-fix-scaffold)"
+        required: false
+        default: ""
+        type: string
+      module:
+        description: "Optional target module subtree for arcade-improve / bug-fix / dogfood-self"
         required: false
         default: ""
         type: string
@@ -26,7 +33,7 @@ on:
         default: "deepseek-flash"
         type: string
       dry_run:
-        description: "Dry-run (read-only, never mutates fork)"
+        description: "Dry-run (read-only, never mutates fork or self repo)"
         required: true
         default: true
         type: boolean
@@ -48,15 +55,20 @@ jobs:
     name: Run ADK Java maintainer loop
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
     env:
       LOOP_MODE: ${{ inputs.mode }}
       ISSUE_NUMBER: ${{ inputs.issue_number }}
+      TARGET_MODULE: ${{ inputs.module }}
       OSM_DEEPSEEK_MODELS: ${{ inputs.deepseek_models }}
       DEEPSEEK_MODEL: deepseek-flash
       LOOP_DRY_RUN: ${{ inputs.dry_run }}
       LOOP_AUTO_MERGE: ${{ inputs.auto_merge }}
       UPSTREAM_REPO: google/adk-java
       FORK_REPO: tuannx/adk-java
+      SELF_REPO: AIKitLLC/adk-java-maintainer-agent
       UPSTREAM_AUTOMATION: "false"
       GITHUB_TOKEN: ${{ github.token }}
       DEEPSEEK_API_KEY: ${{ secrets.DEEPSEEK_API_KEY }}
@@ -74,7 +86,7 @@ jobs:
           fetch-depth: 1
 
       - name: Checkout target fork (tuannx/adk-java)
-        if: inputs.mode != 'selfcheck'
+        if: inputs.mode != 'selfcheck' && inputs.mode != 'dogfood-self' && inputs.mode != 'self-rebuild-rerun'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: tuannx/adk-java
@@ -96,15 +108,22 @@ jobs:
           python-version: '3.12'
 
       - name: Restore arcade-agent pip cache
-        if: inputs.mode == 'arcade-improve'
+        if: inputs.mode == 'arcade-improve' || inputs.mode == 'dogfood-self'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/.cache/pip
           key: arcade-agent-java-pip-${{ runner.os }}-0.4.2
 
-      - name: Install arcade-agent for arcade-improve mode
-        if: inputs.mode == 'arcade-improve'
+      - name: Install arcade-agent for optimizer modes
+        if: inputs.mode == 'arcade-improve' || inputs.mode == 'dogfood-self'
         run: pip install --quiet "arcade-agent==0.4.2" "tree-sitter-java==0.23.5"
+
+      - name: Restore rulite-mcp cache
+        if: inputs.mode == 'arcade-improve' || inputs.mode == 'bug-fix' || inputs.mode == 'dogfood-self'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ~/.local/bin/rulite-mcp
+          key: rulite-mcp-${{ runner.os }}-335377d12e39bdb2fb3679701c72936473c71ad2
 
       - name: Compile maintainer agent
         run: |
@@ -133,7 +152,6 @@ jobs:
           upstream = os.environ["UPSTREAM_REPO"]
           fork = os.environ["FORK_REPO"]
           token = os.environ.get("GITHUB_TOKEN", "")
-          fork_owner = fork.split("/")[0]
 
           def fetch_json(url):
               headers = {"Accept": "application/vnd.github+json", "User-Agent": "adk-java-maintainer-agent"}
@@ -200,49 +218,56 @@ jobs:
           PY
               ;;
 
-            arcade-improve)
+            arcade-improve|bug-fix|dogfood-self)
               java -cp target/classes net.aikit.adkmaintainer.AdkJavaDogfoodMaintainer --selfcheck > out/selfcheck.json
-              SCAN_PATH="target-fork"
-              if [[ -d "target-fork/core/src/main/java" ]]; then
-                SCAN_PATH="target-fork/core/src/main/java"
+              OPT_ARGS=(--mode "${LOOP_MODE}" --max-stagnant 3 --output-json "out/${LOOP_MODE}-report.json" --output-md "out/${LOOP_MODE}-summary.md")
+              if [[ "${LOOP_MODE}" == "dogfood-self" ]]; then
+                OPT_ARGS+=(--repo-root "." --target-repo "${SELF_REPO}")
+                if [[ -n "${TARGET_MODULE}" ]]; then
+                  OPT_ARGS+=(--module "${TARGET_MODULE}")
+                fi
+              else
+                OPT_ARGS+=(--repo-root "target-fork" --target-repo "${FORK_REPO}")
+                if [[ -n "${TARGET_MODULE}" ]]; then
+                  OPT_ARGS+=(--module "${TARGET_MODULE}")
+                elif [[ -d "target-fork/core/src/main/java" ]]; then
+                  OPT_ARGS+=(--module "core/src/main/java")
+                fi
               fi
-              ARCADE_OUT="out/arcade-l2-summary.json"
-              python3 - "$SCAN_PATH" "$ARCADE_OUT" <<'PY'
-          import json, os, pathlib, subprocess, sys
+              if [[ -n "${ISSUE_NUMBER}" ]]; then
+                OPT_ARGS+=(--issue-number "${ISSUE_NUMBER}")
+              fi
+              if [[ "${LOOP_DRY_RUN}" == "true" ]]; then
+                OPT_ARGS+=(--dry-run)
+              fi
+              java -cp target/classes net.aikit.adkmaintainer.AdkCodeOptimizerAgent "${OPT_ARGS[@]}"
+              cat "out/${LOOP_MODE}-summary.md" >> "$GITHUB_STEP_SUMMARY"
 
-          scan_path, out_path = sys.argv[1], sys.argv[2]
-          dry_run = os.environ["LOOP_DRY_RUN"] == "true"
-          has_key = os.environ.get("HAS_DEEPSEEK_KEY") == "true"
-          result = {
-              "schema_version": "1.0",
-              "project": "adk-java",
-              "mode": "arcade-improve",
-              "scan_path": scan_path,
-              "dry_run": dry_run,
-              "deepseek_key_configured": has_key,
-              "optimizer_mode": "preview" if (dry_run or not has_key) else "live",
-              "upstream_automation": False,
-              "arcade_version": "0.4.2",
-          }
-          try:
-              proc = subprocess.run(
-                  ["arcade-agent", "--version"],
-                  capture_output=True, text=True, timeout=15
-              )
-              result["arcade_cli_status"] = proc.stdout.strip() or proc.stderr.strip() or f"exit={proc.returncode}"
-          except Exception as exc:
-              result["arcade_cli_status"] = f"unavailable: {exc}"
+              java -cp target/classes net.aikit.adkmaintainer.VitalsSimulationRunner \
+                --baseline triage-state/vitals-baseline.json \
+                --output "out/${LOOP_MODE}-vitals.json" \
+                --summary-md "$GITHUB_STEP_SUMMARY" \
+                --min-cache-rate=95.0 \
+                --enforce-ratchet
 
-          java_files = sorted(str(p) for p in pathlib.Path(scan_path).rglob("*.java"))
-          result["java_file_count"] = len(java_files)
-          pathlib.Path(out_path).write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
-          print(json.dumps(result, indent=2))
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as fh:
-              fh.write("## ADK Java Maintainer — `arcade-improve`\n\n")
-              fh.write(f"- **Scan path:** `{scan_path}` ({len(java_files)} `.java` files)\n")
-              fh.write(f"- **Optimizer mode:** `{result['optimizer_mode']}` (dry_run=`{dry_run}`, DEEPSEEK_API_KEY=`{has_key}`)\n")
-              fh.write(f"- **ARCADE CLI:** `{result['arcade_cli_status']}`\n")
-          PY
+              if [[ "${LOOP_DRY_RUN}" != "true" && "${LOOP_MODE}" == "dogfood-self" ]]; then
+                if [[ -n "$(git status --porcelain -- src/)" ]]; then
+                  mvn -B -ntp -T 1C verify
+                  BRANCH="auto/arcade-dogfood-self-$(date -u +%Y%m%d%H%M)"
+                  git config user.name "adk-java-maintainer[bot]"
+                  git config user.email "bot@aikit.net"
+                  git checkout -B "${BRANCH}"
+                  git add -A -- src/
+                  git commit -m "chore(dogfood): autonomous self-improvement (${BRANCH})"
+                  git push -u origin "${BRANCH}"
+                  gh api -X POST "repos/${SELF_REPO}/pulls" \
+                    -f title="chore(dogfood): autonomous self-improvement (${BRANCH})" \
+                    -f head="${BRANCH}" \
+                    -f base="main" \
+                    -f body="$(cat "out/${LOOP_MODE}-summary.md")" \
+                    -F draft=false
+                fi
+              fi
               ;;
 
             bug-fix-scaffold)

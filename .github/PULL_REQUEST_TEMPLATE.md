@@ -36,10 +36,39 @@
 | Custom. Session/Event Symmetry | `GATE-CUSTOM-ADK-SESSION-EVENT-SYMMETRY` | | | | [ ] | `AdkJavaDogfoodMaintainerTest` |
 | Custom. Apache-2.0 License Header | `GATE-CUSTOM-ADK-LICENSE-HEADER` | | | | [ ] | `AdkJavaDogfoodMaintainerTest` |
 
-## 3. Merge & Upstream Governance Checklist
+## 3. 20-Vital Scorecard (Before → After → Delta)
 
-- [ ] Target is `tuannx/adk-java` (never upstream `google/adk-java`).
+Run locally / in CI: `java -cp target/classes net.aikit.adkmaintainer.VitalsSimulationRunner --baseline triage-state/vitals-baseline.json --min-cache-rate=95.0 --enforce-ratchet`.
+
+| Vital | Metric | Level / Axis | Before | After | Delta |
+| --- | --- | --- | ---: | ---: | ---: |
+| `V01` | BalancedArchitectureScore | `L1` / `ARCH` | | | |
+| `V02` | Acyclic Dependency Ratio | `L1` / `ARCH` | | | |
+| `V03` | Smell Reduction Rate | `L1` / `ARCH` | | | |
+| `V04` | Codegraph MCP Coverage | `L1` / `ARCH` | | | |
+| `V05` | LLM Prompt Cache Hit Rate (≥95%) | `L2` / `SKY` | | | |
+| `V06` | Task Completion Rate | `L2` / `GOALS` | | | |
+| `V07` | Turn Efficiency Score | `L2` / `GOALS` | | | |
+| `V08` | Compile First-Pass Rate | `L2` / `GOALS` | | | |
+| `V09` | Primary LLM Hit Rate (`deepseek-flash`) | `L2` / `SKY` | | | |
+| `V10` | CI Pass Rate | `L3` / `GATES` | | | |
+| `V11` | CI Cancel Stability | `L3` / `GATES` | | | |
+| `V12` | CI Cache Hit Rate (≥95%) | `L3` / `RULES` | | | |
+| `V13` | CI Speed Index | `L3` / `GATES` | | | |
+| `V14` | Diff Budget Compliance | `L3` / `RULES` | | | |
+| `V15` | Sync Freshness (`M-SYNC-LAG`) | `L4` / `WHY` | | | |
+| `V16` | PR Merge Velocity | `L4` / `WHY` | | | |
+| `V17` | Redteam Doctrine Pass Rate | `L4` / `SEC` | | | |
+| `V18` | Defect Invariant Coverage | `L4` / `SEC` | | | |
+| `V19` | Self-Rebuild Dogfood Health | `L4` / `WHY` | | | |
+| `V20` | Cross-Framework Learning Density | `L4` / `WHY` | | | |
+| **ALL** | **Composite Weighted Score / Ratchet** | `100%` | | | **`PASS` / `FAIL`** |
+
+## 4. Merge & Upstream Governance Checklist
+
+- [ ] Target is `tuannx/adk-java` or self-repo `AIKitLLC/adk-java-maintainer-agent` (never upstream `google/adk-java`).
 - [ ] Fork auto-merge only on `auto/arcade-*` or `auto/fix-*` with 12/12 Vital + 2/2 Extended + 2/2 Custom gates passing.
 - [ ] Zero automated upstream writes; `tuannx` approves any upstream action.
 - [ ] `maintainer-loop.yml` remains `workflow_dispatch` only (zero cron).
-- [ ] Zero secrets or unmapped claims.
+- [ ] Zero secrets or unmapped claims; AI-assisted work disclosed.
+
