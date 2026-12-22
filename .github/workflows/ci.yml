@@ -69,7 +69,7 @@ jobs:
           assert cfg["schema_version"] == "1.0"
           assert cfg["project"] == "adk-java"
           assert cfg["upstream_repo"] == "google/adk-java"
-          assert cfg["fork_repo"] == "tuannx/adk-java"
+          assert cfg["fork_repo"] == "AIKitLLC/adk-java"
           assert cfg["upstream_automation"] is False
           assert cfg["upstream_approver"] == "tuannx"
           assert cfg["llm_provider"]["provider"] == "deepseek"

@@ -70,6 +70,7 @@ class ToolAndContextParityTest {
     );
 
     private static final Set<String> STALE_TOKENS = Set.of(
+            "tuannx/adk-java",
             "tuannx/agents",
             "muse-ember",
             "META_API_KEY",
@@ -95,7 +96,7 @@ class ToolAndContextParityTest {
         assertTrue(p.contains("google/adk-java"));
         assertTrue(p.contains("READ-ONLY"));
         assertTrue(p.contains("upstream_automation: false"));
-        assertTrue(p.contains("tuannx/adk-java"));
+        assertTrue(p.contains("AIKitLLC/adk-java"));
         assertTrue(p.contains("AIKitLLC/adk-java-maintainer-agent"));
         assertTrue(p.contains("mvn -B -ntp test"));
         assertTrue(p.contains("rul_graph_blast_radius"));
@@ -161,7 +162,8 @@ class ToolAndContextParityTest {
                     })
                     .filter(p -> {
                         String s = p.toString();
-                        return s.endsWith(".java") || s.endsWith(".yaml") || s.endsWith(".yml") || s.endsWith(".md") || s.endsWith(".json");
+                        return s.endsWith(".java") || s.endsWith(".yaml") || s.endsWith(".yml")
+                                || s.endsWith(".md") || s.endsWith(".json") || s.endsWith(".xml") || s.endsWith(".sh");
                     })
                     .toList();
             for (Path file : files) {

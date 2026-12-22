@@ -180,12 +180,12 @@ class AdkCodeOptimizerAndGovernanceTest {
         assertEquals(2, GateEvaluator.CUSTOM_ADK_GATES.size());
 
         // Allowed on fork auto/arcade-* with 100% pass
-        var okArcade = mergeAgent.evaluate("tuannx/adk-java", "auto/arcade-session-cycle", allGreen);
+        var okArcade = mergeAgent.evaluate("AIKitLLC/adk-java", "auto/arcade-session-cycle", allGreen);
         assertTrue(okArcade.autoMergeAllowed());
         assertFalse(okArcade.requiresOwnerApproval());
 
         // Allowed on fork auto/fix-* with 100% pass
-        var okFix = mergeAgent.evaluate("tuannx/adk-java", "auto/fix-header-check", allGreen);
+        var okFix = mergeAgent.evaluate("AIKitLLC/adk-java", "auto/fix-header-check", allGreen);
         assertTrue(okFix.autoMergeAllowed());
 
         // Rejected on upstream google/adk-java even when 100% pass
@@ -195,13 +195,13 @@ class AdkCodeOptimizerAndGovernanceTest {
         assertEquals("tuannx", upstream.approver());
 
         // Rejected on non-auto branch on fork
-        var manualBranch = mergeAgent.evaluate("tuannx/adk-java", "fix/issue-123-manual", allGreen);
+        var manualBranch = mergeAgent.evaluate("AIKitLLC/adk-java", "fix/issue-123-manual", allGreen);
         assertFalse(manualBranch.autoMergeAllowed());
 
         // Rejected when any single Vital, Extended, or Custom gate fails
         Map<String, Boolean> oneFail = new LinkedHashMap<>(allGreen);
         oneFail.put(GateEvaluator.GATE_CUSTOM_SESSION_SYMMETRY, false);
-        var blocked = mergeAgent.evaluate("tuannx/adk-java", "auto/arcade-check", oneFail);
+        var blocked = mergeAgent.evaluate("AIKitLLC/adk-java", "auto/arcade-check", oneFail);
         assertFalse(blocked.autoMergeAllowed());
         assertTrue(blocked.gateSummary().failedGates().contains(GateEvaluator.GATE_CUSTOM_SESSION_SYMMETRY));
     }

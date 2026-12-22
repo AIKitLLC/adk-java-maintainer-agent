@@ -66,7 +66,7 @@ Run locally / in CI: `java -cp target/classes net.aikit.adkmaintainer.VitalsSimu
 
 ## 4. Merge & Upstream Governance Checklist
 
-- [ ] Target is `tuannx/adk-java` or self-repo `AIKitLLC/adk-java-maintainer-agent` (never upstream `google/adk-java`).
+- [ ] Target is `AIKitLLC/adk-java` or self-repo `AIKitLLC/adk-java-maintainer-agent` (never upstream `google/adk-java`).
 - [ ] Fork auto-merge only on `auto/arcade-*` or `auto/fix-*` with 12/12 Vital + 2/2 Extended + 2/2 Custom gates passing.
 - [ ] Zero automated upstream writes; `tuannx` approves any upstream action.
 - [ ] `maintainer-loop.yml` remains `workflow_dispatch` only (zero cron).

@@ -20,12 +20,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Enforces strict fork-only PR review &amp; auto-merge governance for {@code tuannx/adk-java}.
+ * Enforces strict fork-only PR review &amp; auto-merge governance for {@code AIKitLLC/adk-java}.
  *
  * <p>Hard invariants:
  * <ul>
  *   <li>Upstream {@code google/adk-java} is permanently prohibited from automated writes or merges.</li>
- *   <li>Only branches matching {@code auto/arcade-*} or {@code auto/fix-*} on {@code tuannx/adk-java}
+ *   <li>Only branches matching {@code auto/arcade-*} or {@code auto/fix-*} on {@code AIKitLLC/adk-java}
  *       are eligible for internal auto-merge.</li>
  *   <li>100% of all 12 Vital + 2 Extended Blocking + 2 Custom ADK gates must pass.</li>
  *   <li>Any upstream action always requires explicit owner ({@code tuannx}) approval.</li>
@@ -34,7 +34,7 @@ import java.util.Map;
 public final class ForkPrReviewMergeAgent {
 
     public static final String UPSTREAM_REPO = "google/adk-java";
-    public static final String FORK_REPO = "tuannx/adk-java";
+    public static final String FORK_REPO = "AIKitLLC/adk-java";
     public static final String UPSTREAM_APPROVER = "tuannx";
     public static final List<String> ALLOWED_AUTO_MERGE_PREFIXES = List.of("auto/arcade-", "auto/fix-");
 

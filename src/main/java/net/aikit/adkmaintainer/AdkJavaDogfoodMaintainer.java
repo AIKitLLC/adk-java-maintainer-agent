@@ -33,7 +33,7 @@ import java.util.stream.Stream;
 
 /**
  * Main entrypoint and self-dogfooding orchestrator for {@code AIKitLLC/adk-java-maintainer-agent}
- * (target fork: {@code tuannx/adk-java}; upstream: {@code google/adk-java}, 100% read-only).
+ * (target fork: {@code AIKitLLC/adk-java}; upstream: {@code google/adk-java}, 100% read-only).
  *
  * <p>Supports CLI modes:
  * <ul>
@@ -118,7 +118,7 @@ public final class AdkJavaDogfoodMaintainer {
         AdkRuntimeModel.LlmAgent agent = new AdkRuntimeModel.LlmAgent(
                 "adk-java-maintainer",
                 DeepSeekFlashLlmClient.DEFAULT_MODEL,
-                "Maintain tuannx/adk-java safely; never write upstream.",
+                "Maintain AIKitLLC/adk-java safely; never write upstream.",
                 List.of(new AdkRuntimeModel.FunctionTool(
                         "ping", "Self-host health check", args -> Map.of("ok", true)))
         );

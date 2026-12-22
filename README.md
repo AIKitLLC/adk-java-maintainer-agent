@@ -1,6 +1,6 @@
 # ADK Java Maintainer Agent
 
-Standalone Java 21 self-dogfooding OSS maintainer agent for **`tuannx/adk-java`** (upstream **`google/adk-java`** is strictly **read-only**; `upstream_automation: false`, approver: `tuannx`).
+Standalone Java 21 self-dogfooding OSS maintainer agent for **`AIKitLLC/adk-java`** (upstream **`google/adk-java`** is strictly **read-only**; `upstream_automation: false`, approver: `tuannx`).
 
 Built for full governance parity with `AIKitLLC/oss-maintainer-agent` using Google ADK Java idioms (`LlmAgent`, `InMemoryRunner`, `FunctionTool`, `BaseSessionService`, `AdkEvent`, `AdkSession`) with zero external runtime dependencies beyond JDK 21 (avoiding classpath conflicts when `-Pdogfood-fork` binds `com.google.adk:google-adk`).
 
@@ -23,8 +23,8 @@ Built for full governance parity with `AIKitLLC/oss-maintainer-agent` using Goog
 # Run full standalone build and tests (JDK 21)
 mvn -B -ntp -T 1C verify
 
-# Link local tuannx/adk-java fork JARs for dogfooding
-ADK_JAVA_FORK_DIR=/path/to/tuannx/adk-java bash scripts/install-fork-adk-java.sh
+# Link local AIKitLLC/adk-java fork JARs for dogfooding
+ADK_JAVA_FORK_DIR=/path/to/AIKitLLC/adk-java bash scripts/install-fork-adk-java.sh
 mvn -B -ntp -Pdogfood-fork test
 
 # Build rul-codegraph MCP sidecar (optional for live codegraph tests)

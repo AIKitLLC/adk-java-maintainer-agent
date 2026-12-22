@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds/links the tuannx/adk-java fork runtime into ~/.m2 for -Pdogfood-fork self-dogfooding.
+# Builds/links the AIKitLLC/adk-java fork runtime into ~/.m2 for -Pdogfood-fork self-dogfooding.
 # Never writes to upstream google/adk-java (read-only).
 set -euo pipefail
 
@@ -23,7 +23,7 @@ if [[ "${CHECK_ONLY}" == "1" ]]; then
     echo "adk-java fork artifacts found in ${M2_MARKER} (stamp=$(cat "${STAMP_FILE}" 2>/dev/null || echo unknown))"
     exit 0
   fi
-  echo "adk-java fork artifacts not yet installed in ${M2_MARKER}; run with ADK_JAVA_FORK_DIR=/path/to/tuannx/adk-java."
+  echo "adk-java fork artifacts not yet installed in ${M2_MARKER}; run with ADK_JAVA_FORK_DIR=/path/to/AIKitLLC/adk-java."
   exit 0
 fi
 
@@ -48,7 +48,7 @@ if [[ ! -x "${MVN_BIN}" ]]; then
   MVN_BIN="mvn"
 fi
 
-echo "Installing tuannx/adk-java (${FORK_SHA}) from ${FORK_DIR} into ~/.m2..."
+echo "Installing AIKitLLC/adk-java (${FORK_SHA}) from ${FORK_DIR} into ~/.m2..."
 "${MVN_BIN}" -B -ntp -f "${FORK_DIR}/pom.xml" \
   -Daether.connector.http.connectionTimeout=30000 \
   -Daether.connector.http.requestTimeout=120000 \
@@ -56,4 +56,4 @@ echo "Installing tuannx/adk-java (${FORK_SHA}) from ${FORK_DIR} into ~/.m2..."
 
 mkdir -p "$(dirname "${STAMP_FILE}")"
 echo "${FORK_SHA}" > "${STAMP_FILE}"
-echo "Installed tuannx/adk-java ${FORK_SHA} into ~/.m2."
+echo "Installed AIKitLLC/adk-java ${FORK_SHA} into ~/.m2."

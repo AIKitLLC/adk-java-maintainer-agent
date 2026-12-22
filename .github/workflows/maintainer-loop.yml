@@ -67,7 +67,7 @@ jobs:
       LOOP_DRY_RUN: ${{ inputs.dry_run }}
       LOOP_AUTO_MERGE: ${{ inputs.auto_merge }}
       UPSTREAM_REPO: google/adk-java
-      FORK_REPO: tuannx/adk-java
+      FORK_REPO: AIKitLLC/adk-java
       SELF_REPO: AIKitLLC/adk-java-maintainer-agent
       UPSTREAM_AUTOMATION: "false"
       GITHUB_TOKEN: ${{ github.token }}
@@ -85,11 +85,11 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
-      - name: Checkout target fork (tuannx/adk-java)
+      - name: Checkout target fork (AIKitLLC/adk-java)
         if: inputs.mode != 'selfcheck' && inputs.mode != 'dogfood-self' && inputs.mode != 'self-rebuild-rerun'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: tuannx/adk-java
+          repository: AIKitLLC/adk-java
           path: target-fork
           persist-credentials: false
           fetch-depth: 1

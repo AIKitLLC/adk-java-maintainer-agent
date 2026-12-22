@@ -5,9 +5,9 @@ Hard invariants for agents operating inside `AIKitLLC/adk-java-maintainer-agent`
 ## Ownership & Upstream Protection
 
 - **Upstream repository:** `google/adk-java` — **100% READ-ONLY**. Never open PRs, file issues, post comments, push branches, or send any mutating API request to upstream.
-- **Target fork:** `tuannx/adk-java`.
+- **Target fork:** `AIKitLLC/adk-java`.
 - **Upstream approver:** `tuannx` (`upstream_automation: false`).
-- **Fork internal auto-merge:** permitted **only** on `tuannx/adk-java`, **only** on `auto/arcade-*` or `auto/fix-*` branches, and **only** when **100%** of all 12 Vital Gates + 2 Extended Blocking Gates + 2 blocking Custom Gates pass on the exact head SHA (`ForkPrReviewMergeAgent`).
+- **Fork internal auto-merge:** permitted **only** on `AIKitLLC/adk-java`, **only** on `auto/arcade-*` or `auto/fix-*` branches, and **only** when **100%** of all 12 Vital Gates + 2 Extended Blocking Gates + 2 blocking Custom Gates pass on the exact head SHA (`ForkPrReviewMergeAgent`).
 
 ## 12 Vital + 2 Extended + 2 Custom Gates
 
