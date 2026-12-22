@@ -21,6 +21,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -58,19 +59,39 @@ public final class AdkCodeOptimizerAgent {
     public static final String MODE_DOGFOOD_SELF = "dogfood-self";
 
     public static final String STATIC_SYSTEM_PREFIX = """
-            You are the ADK Java Maintainer Optimizer Agent for tuannx/adk-java (upstream google/adk-java is 100% read-only).
-            Return strictly ONE raw JSON object:
-            {"thought":"...","calls":[{"tool":"...","args":{...}}],"finish":false,"summary":""}
+            You are the ADK Java Maintainer Optimizer Agent.
+            Repository Context:
+            - upstream_repo: google/adk-java (READ-ONLY; upstream_automation: false; NEVER write, comment, push, or open PRs upstream)
+            - fork_repo: tuannx/adk-java (writable target for arcade-improve / bug-fix)
+            - self_repo: AIKitLLC/adk-java-maintainer-agent (writable target for dogfood-self)
+            - Build & test: mvn -B -ntp test (or ./mvnw -B -ntp test); verify Apache License, Version 2.0 headers on every Java file
+            - Diff budget: default 50 files / 2000 lines, hard max 100 files / 2000 lines
+            - Governance: PRs allowed only on auto/arcade-*, auto/fix-*, or fix/issue-* (never draft); explicit tuannx approval required for any upstream action
+            Output Format (strictly ONE raw JSON object, no markdown prose):
+            {"thought":string,"calls":[{"tool":string,"args":object}],"finish":bool,"summary":string}
             Rules:
-            - On Turn 1, invoke rul_graph_blast_radius before any mutating edit.
-            - Keep diffs minimal (default 15 files / 400 lines, hard max 35 files / 2000 lines).
-            - Preserve Apache License, Version 2.0 headers on every Java file.
-            - Never move, rename, or delete META-INF/spring.factories, META-INF/spring/*.imports, or META-INF/services/* classes.
-            - Never write secrets or token-like literals. Never open PRs against google/adk-java.
-            - Never repeat identical read_file calls for files marked [cache-ref: <path> unchanged since Turn K].
-            - Stop and finish promptly once tests pass; after 3 stagnant turns the harness resets and rotates target.
-            - Workspace tools: list_files, search_code, read_file, edit_file, create_file, write_file, delete_file, move_file, revert_file, git_diff_summary, run_build_and_test, fetch_open_issues, create_branch_and_commit, open_fork_pr.
-            - Codegraph tools: rul_graph_blast_radius, rul_graph_lookup, rul_semantic_search.
+            - On Turn 1, invoke rul_graph_blast_radius before any mutating edit (edit_file, create_file, write_file, delete_file, move_file).
+            - Preserve META-INF/spring.factories, META-INF/spring/*.imports, and META-INF/services/* registered SPI classes.
+            - Never write secrets or token-like literals. Never repeat identical read_file calls marked [cache-ref: <path> unchanged since Turn K].
+            - Stop and set "finish":true promptly once tests pass; after 3 consecutive stagnant turns the harness reverts dirty files and rotates target.
+            Tool Argument Schemas (14 workspace + 3 rul-codegraph = 17 tools):
+            - list_files: {"path":string,"max_results":int}
+            - search_code: {"query":string,"path":string,"max_results":int}
+            - read_file: {"path":string,"start_line":int,"end_line":int}
+            - edit_file: {"path":string,"target":string,"replacement":string}
+            - create_file: {"path":string,"content":string}
+            - write_file: {"path":string,"content":string}
+            - delete_file: {"path":string}
+            - move_file: {"source":string,"destination":string}
+            - revert_file: {"path":string}
+            - git_diff_summary: {}
+            - run_build_and_test: {"command":string,"timeout_seconds":int}
+            - fetch_open_issues: {"repo":string,"limit":int}
+            - create_branch_and_commit: {"branch":string,"message":string}
+            - open_fork_pr: {"repo":string,"base":string,"head":string,"title":string,"body":string}
+            - rul_graph_blast_radius: {"query_text":string,"k":int,"hops":int}
+            - rul_graph_lookup: {"name":string,"exact":bool}
+            - rul_semantic_search: {"query_text":string,"k":int,"metric":string}
             """.strip();
 
     @FunctionalInterface
@@ -451,6 +472,7 @@ public final class AdkCodeOptimizerAgent {
         boolean dryRun = false;
         Path outputJson = null;
         Path outputMd = null;
+        Path receiptPath = null;
 
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
@@ -476,11 +498,13 @@ public final class AdkCodeOptimizerAgent {
                 outputJson = Path.of(args[++i]);
             } else if ("--output-md".equals(arg) && i + 1 < args.length) {
                 outputMd = Path.of(args[++i]);
+            } else if ("--receipt".equals(arg) && i + 1 < args.length) {
+                receiptPath = Path.of(args[++i]);
             } else if ("--help".equals(arg) || "-h".equals(arg)) {
                 System.out.println("Usage: AdkCodeOptimizerAgent --mode <arcade-improve|bug-fix|dogfood-self> "
                         + "[--repo-root <dir>] [--target-repo <owner/repo>] [--module <path>] [--task <text>] "
                         + "[--issue-number <n>] [--max-turns <n>] [--max-stagnant <n>] [--dry-run] "
-                        + "[--output-json <path>] [--output-md <path>]");
+                        + "[--output-json <path>] [--output-md <path>] [--receipt <path>]");
                 return 0;
             } else {
                 System.err.println("Unknown option: " + arg);
@@ -511,6 +535,9 @@ public final class AdkCodeOptimizerAgent {
                 || MiniJson.asBoolean(llmReadiness.get("openrouter_configured"), false)
                 || MiniJson.asBoolean(llmReadiness.get("gemini_configured"), false);
 
+        List<String> allDeclaredTools = new ArrayList<>(CodingWorkspaceTools.toolNames());
+        allDeclaredTools.addAll(AdkCodegraphMcpToolset.declaredToolNames());
+
         CodingWorkspaceTools tools = new CodingWorkspaceTools(repoRoot, effectiveModule);
         double kvHitRate = VitalsScorecard.simulatePrefixCacheHitRate(40);
         VitalsScorecard.Scorecard vitals = VitalsScorecard.buildCandidate(mode, System.getenv().getOrDefault("GITHUB_SHA", "local"), kvHitRate, 100.0);
@@ -529,34 +556,76 @@ public final class AdkCodeOptimizerAgent {
         report.put("llm_key_configured", hasLlmKey);
         report.put("kv_prefix_cache_hit_rate_pct", kvHitRate);
         report.put("vitals_composite_score", vitals.compositeScore());
-        report.put("tools_available", CodingWorkspaceTools.toolNames());
+        report.put("tools_available", allDeclaredTools);
 
         if (!dryRun && hasLlmKey) {
             DeepSeekFlashLlmClient llmClient = DeepSeekFlashLlmClient.fromEnv(System.getenv());
-            AdkCodeOptimizerAgent agent = new AdkCodeOptimizerAgent(
-                    tools,
-                    (sys, usr) -> llmClient.complete(sys, usr).content(),
-                    Map.of(),
-                    maxTurns,
-                    2,
-                    maxStagnant
-            );
-            OptimizerResult res = agent.runTask(effectiveModule, effectiveTask, false);
-            report.put("execution_mode", "live-llm");
-            report.put("completed", res.completed());
-            report.put("stagnated", res.stagnated());
-            report.put("turns_executed", res.turnsExecuted());
-            report.put("tool_calls_executed", res.toolCallsExecuted());
-            report.put("changed_files", res.diffStats().changedFiles());
-            report.put("total_changed_lines", res.diffStats().totalChangedLines());
-            report.put("summary", res.summary());
-            report.put("diagnosis", Map.of(
-                    "module", res.diagnosis().moduleSubtree(),
-                    "status", res.diagnosis().status(),
-                    "reason", res.diagnosis().reason(),
-                    "stagnant_attempts", res.diagnosis().stagnantAttempts(),
-                    "reverted_files", res.diagnosis().revertedFiles()
-            ));
+            Path mcpBin = AdkCodegraphMcpToolset.defaultBinaryPath();
+            Path scanDir = effectiveModule.isEmpty() ? repoRoot : repoRoot.resolve(effectiveModule);
+            if (!Files.isDirectory(scanDir)) {
+                scanDir = repoRoot;
+            }
+            AdkCodegraphMcpToolset toolset = null;
+            Map<String, AdkRuntimeModel.FunctionTool> cgTools = new LinkedHashMap<>();
+            boolean codegraphAttached = false;
+            String codegraphStatus = "unavailable";
+            try {
+                if (Files.isExecutable(mcpBin) && Files.isDirectory(scanDir)) {
+                    try {
+                        toolset = AdkCodegraphMcpToolset.start(mcpBin, Duration.ofSeconds(20));
+                        toolset.ingestJvmDirectory(scanDir);
+                        for (AdkRuntimeModel.FunctionTool ft : toolset.asFunctionTools()) {
+                            cgTools.put(ft.name(), ft);
+                        }
+                        codegraphAttached = true;
+                        codegraphStatus = "attached:" + mcpBin;
+                    } catch (IOException e) {
+                        codegraphStatus = "fallback:" + e.getMessage();
+                        if (toolset != null) {
+                            toolset.close();
+                            toolset = null;
+                        }
+                    }
+                } else {
+                    codegraphStatus = "binary-not-installed:" + mcpBin;
+                }
+
+                AdkCodeOptimizerAgent agent = new AdkCodeOptimizerAgent(
+                        tools,
+                        (sys, usr) -> llmClient.complete(sys, usr).content(),
+                        cgTools,
+                        maxTurns,
+                        2,
+                        maxStagnant
+                );
+                OptimizerResult res = agent.runTask(effectiveModule, effectiveTask, codegraphAttached);
+                report.put("execution_mode", "live-llm");
+                report.put("codegraph_attached", codegraphAttached);
+                report.put("codegraph_status", codegraphStatus);
+                report.put("completed", res.completed());
+                report.put("stagnated", res.stagnated());
+                report.put("turns_executed", res.turnsExecuted());
+                report.put("tool_calls_executed", res.toolCallsExecuted());
+                report.put("changed_files", res.diffStats().changedFiles());
+                report.put("total_changed_lines", res.diffStats().totalChangedLines());
+                report.put("summary", res.summary());
+                report.put("diagnosis", Map.of(
+                        "module", res.diagnosis().moduleSubtree(),
+                        "status", res.diagnosis().status(),
+                        "reason", res.diagnosis().reason(),
+                        "stagnant_attempts", res.diagnosis().stagnantAttempts(),
+                        "reverted_files", res.diagnosis().revertedFiles()
+                ));
+                if (toolset != null && receiptPath != null) {
+                    Map<String, Object> receipt = toolset.emitReceipt("adk-java", "jvm-java", 0, 160, 0, receiptPath);
+                    report.put("codegraph_receipt", receiptPath.toString());
+                    report.put("codegraph_receipt_passed", MiniJson.asBoolean(receipt.get("passed"), false));
+                }
+            } finally {
+                if (toolset != null) {
+                    toolset.close();
+                }
+            }
         } else {
             AdkJavaDogfoodMaintainer maintainer = new AdkJavaDogfoodMaintainer();
             Path javaSrc = repoRoot.resolve("src/main/java");
@@ -565,7 +634,12 @@ public final class AdkCodeOptimizerAgent {
                     : new AdkJavaDogfoodMaintainer.GateOutcome(GateEvaluator.GATE_CUSTOM_LICENSE_HEADER, true, "Skipped (src/main/java absent)");
             CodingWorkspaceTools.ToolResult listed = tools.listFiles(effectiveModule, 50);
             int fileCount = listed.ok() && !listed.output().isBlank() ? listed.output().split("\\R").length : 0;
-            report.put("execution_mode", dryRun ? "dry-run-diagnostic" : "diagnostic-no-llm-key");
+            String diagStatus = dryRun ? "DIAGNOSTIC_DRY_RUN" : "DIAGNOSTIC_MISSING_API_KEY";
+            String diagReason = dryRun
+                    ? "dry_run=true requested"
+                    : "No LLM API key configured (set DEEPSEEK_API_KEY, OPENROUTER_API_KEY, or GEMINI_API_KEY)";
+            report.put("execution_mode", dryRun ? "dry-run-diagnostic" : "missing-api-key-diagnostic");
+            report.put("codegraph_attached", false);
             report.put("completed", false);
             report.put("stagnated", false);
             report.put("turns_executed", 0);
@@ -574,11 +648,12 @@ public final class AdkCodeOptimizerAgent {
             report.put("license_header_gate_passed", licenseCheck.passed());
             report.put("license_header_gate_detail", licenseCheck.detail());
             report.put("summary", "Structured diagnostic deliverable ready for " + effectiveRepo
-                    + " (" + fileCount + " files inspected, KV cache sim=" + kvHitRate + "%, license_ok=" + licenseCheck.passed() + ").");
+                    + " (" + fileCount + " files inspected, KV cache sim=" + kvHitRate + "%, license_ok=" + licenseCheck.passed()
+                    + ", reason=" + diagReason + ").");
             report.put("diagnosis", Map.of(
                     "module", effectiveModule.isEmpty() ? "." : effectiveModule,
-                    "status", dryRun ? "DIAGNOSTIC_DRY_RUN" : "DIAGNOSTIC_NO_LLM_KEY",
-                    "reason", dryRun ? "dry_run=true requested" : "No LLM API key configured in environment",
+                    "status", diagStatus,
+                    "reason", diagReason,
                     "stagnant_attempts", 0,
                     "reverted_files", 0
             ));
