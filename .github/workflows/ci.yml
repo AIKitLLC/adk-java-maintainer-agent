@@ -35,7 +35,13 @@ jobs:
           bash -n scripts/build-rulite-mcp.sh
           bash -n scripts/install-fork-adk-java.sh
       - name: Build and verify (JDK 21)
-        run: mvn -B -ntp -T 1C verify
+        run: >
+          mvn -B -ntp -T 1C
+          -Daether.connector.http.retryHandler.count=5
+          -Daether.connector.http.retryHandler.interval=2000
+          -Daether.connector.http.retryHandler.intervalMax=15000
+          -Daether.connector.http.retryHandler.serviceUnavailable=429,503
+          verify
       - name: Vitals 20-Metric Simulation & 95%+ Cache Ratchet
         run: |
           set -euo pipefail
