@@ -212,7 +212,7 @@ public final class VitalsScorecard {
         put(scores, raws, sources, "V12", ciCacheHitRatePct, String.format("%.2f%% CI cache hit (0 Cache not found)", ciCacheHitRatePct), "Live GHA Caches");
         put(scores, raws, sources, "V13", 95.00, "Maven verify 16-20s, Arcade 20s, Redteam 13s", "Live GHA");
         put(scores, raws, sources, "V14", 92.00, "Default 15f/400L, hard max 35f/2000L", "CodingWorkspaceTools");
-        put(scores, raws, sources, "V15", 68.00, "tuannx/adk-java 183 commits behind google/adk-java (read-only)", "Live Compare");
+        put(scores, raws, sources, "V15", 68.00, "AIKitLLC/adk-java 183 commits behind google/adk-java (read-only)", "Live Compare");
         put(scores, raws, sources, "V16", 85.00, "Main CI + 6-mode maintainer-loop green", "Live GHA");
         put(scores, raws, sources, "V17", 100.00, "Redteam Doctrine PASS (0 secrets/smells)", "Live Redteam");
         put(scores, raws, sources, "V18", 96.00, "4/4 defect invariants + MetaInfSpiGuard + Apache-2.0", "Live Tests");

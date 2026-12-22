@@ -53,7 +53,7 @@ import java.util.stream.Stream;
  *   <li>{@link MetaInfSpiGuard} protection against moving/deleting registered SPI classes.</li>
  *   <li>Zero-secret content scanning before writing any file and secret env scrubbing on subprocesses.</li>
  *   <li>Safe direct {@link ProcessBuilder} execution (no shell) restricted to {@code mvn}/{@code ./mvnw} for builds.</li>
- *   <li>Fork/self-only PR allowlist: {@code tuannx/adk-java} and {@code AIKitLLC/adk-java-maintainer-agent};
+ *   <li>Fork/self-only PR allowlist: {@code AIKitLLC/adk-java} and {@code AIKitLLC/adk-java-maintainer-agent};
  *       upstream {@code google/adk-java} is permanently blocked.</li>
  *   <li>Diff cap enforcement ({@value #DEFAULT_MAX_CHANGED_FILES} files / {@value #DEFAULT_MAX_CHANGED_LINES} lines default;
  *       {@value #HARD_MAX_CHANGED_FILES} files / {@value #HARD_MAX_CHANGED_LINES} lines hard max).</li>
@@ -70,7 +70,7 @@ public final class CodingWorkspaceTools {
     private static final int MAX_OUTPUT_CHARS = 4000;
 
     public static final String UPSTREAM_REPO = "google/adk-java";
-    public static final String FORK_REPO = "tuannx/adk-java";
+    public static final String FORK_REPO = "AIKitLLC/adk-java";
     public static final String SELF_REPO = "AIKitLLC/adk-java-maintainer-agent";
     public static final Set<String> ALLOWED_PR_TARGET_REPOS = Set.of(FORK_REPO, SELF_REPO);
 
@@ -650,7 +650,7 @@ public final class CodingWorkspaceTools {
     }
 
     /**
-     * Opens a Ready (non-draft) pull request strictly on {@code tuannx/adk-java} or
+     * Opens a Ready (non-draft) pull request strictly on {@code AIKitLLC/adk-java} or
      * {@code AIKitLLC/adk-java-maintainer-agent}. Upstream {@code google/adk-java} is permanently blocked.
      */
     public ToolResult openForkPr(String targetRepo, String baseBranch, String headBranch, String title, String prBody) {

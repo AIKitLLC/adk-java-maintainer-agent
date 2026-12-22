@@ -31,7 +31,7 @@ import java.util.Map;
 
 /**
  * Inbound stdio JSON-RPC 2.0 MCP server ({@code 2024-11-05}) exposing all 6 deterministic
- * {@code osm.*} tools for the {@code adk-java} pair ({@code google/adk-java} &lt;-&gt; {@code tuannx/adk-java}).
+ * {@code osm.*} tools for the {@code adk-java} pair ({@code google/adk-java} &lt;-&gt; {@code AIKitLLC/adk-java}).
  */
 public final class OsmMcpServer {
 
@@ -104,7 +104,7 @@ public final class OsmMcpServer {
                     "protocolVersion", PROTOCOL_VERSION,
                     "capabilities", Map.of("tools", Map.of("listChanged", false)),
                     "serverInfo", Map.of("name", SERVER_NAME, "version", SERVER_VERSION),
-                    "instructions", "ADK Java Maintainer MCP server exposing 6 osm.* tools for google/adk-java <-> tuannx/adk-java."
+                    "instructions", "ADK Java Maintainer MCP server exposing 6 osm.* tools for google/adk-java <-> AIKitLLC/adk-java."
             ));
             case "ping" -> successResponse(id, Map.of());
             case "tools/list" -> successResponse(id, Map.of("tools", toolDescriptors()));

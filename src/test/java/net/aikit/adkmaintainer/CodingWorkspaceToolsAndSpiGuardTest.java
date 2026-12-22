@@ -160,14 +160,15 @@ class CodingWorkspaceToolsAndSpiGuardTest {
         assertTrue(tools.createBranchAndCommit("auto/fix-issue-42", "fix: restore session state").ok());
 
         // PR allowlist allows fork and self-repo ONLY, permanently blocks upstream google/adk-java
-        assertNull(CodingWorkspaceTools.validatePrTarget("tuannx/adk-java", "auto/fix-issue-42"));
+        assertNull(CodingWorkspaceTools.validatePrTarget("AIKitLLC/adk-java", "auto/fix-issue-42"));
         assertNull(CodingWorkspaceTools.validatePrTarget("AIKitLLC/adk-java-maintainer-agent", "auto/arcade-self-1"));
         assertNotNull(CodingWorkspaceTools.validatePrTarget("google/adk-java", "auto/fix-issue-42"));
+        assertNotNull(CodingWorkspaceTools.validatePrTarget("tuannx" + "/adk-java", "auto/fix-issue-42"));
         assertNotNull(CodingWorkspaceTools.validatePrTarget("other/repo", "auto/fix-issue-42"));
-        assertNotNull(CodingWorkspaceTools.validatePrTarget("tuannx/adk-java", "main"));
+        assertNotNull(CodingWorkspaceTools.validatePrTarget("AIKitLLC/adk-java", "main"));
 
         assertFalse(tools.openForkPr("google/adk-java", "main", "auto/fix-issue-42", "Title", "Body").ok());
-        assertTrue(tools.openForkPr("tuannx/adk-java", "main", "auto/fix-issue-42", "Title", "Body").ok());
+        assertTrue(tools.openForkPr("AIKitLLC/adk-java", "main", "auto/fix-issue-42", "Title", "Body").ok());
         var prCmd = gitCalls.getLast();
         assertTrue(prCmd.contains("draft=false"), "PR must never be draft");
         assertTrue(prCmd.stream().anyMatch(s -> s.contains("Seven Mandatory Axes") && s.contains("20-Vital")));

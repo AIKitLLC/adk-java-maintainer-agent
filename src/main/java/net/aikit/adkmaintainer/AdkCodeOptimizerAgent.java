@@ -31,7 +31,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Autonomous batched JSON tool-calling optimizer agent for {@code tuannx/adk-java}
+ * Autonomous batched JSON tool-calling optimizer agent for {@code AIKitLLC/adk-java}
  * and self-dogfooding maintenance of {@code AIKitLLC/adk-java-maintainer-agent}.
  *
  * <p>KV-Prefix Cache Optimization invariants (targeting {@code >= 95%} hit rate on DeepSeek Flash):
@@ -62,7 +62,7 @@ public final class AdkCodeOptimizerAgent {
             You are the ADK Java Maintainer Optimizer Agent.
             Repository Context:
             - upstream_repo: google/adk-java (READ-ONLY; upstream_automation: false; NEVER write, comment, push, or open PRs upstream)
-            - fork_repo: tuannx/adk-java (writable target for arcade-improve / bug-fix)
+            - fork_repo: AIKitLLC/adk-java (writable target for arcade-improve / bug-fix)
             - self_repo: AIKitLLC/adk-java-maintainer-agent (writable target for dogfood-self)
             - Build & test: mvn -B -ntp test (or ./mvnw -B -ntp test); verify Apache License, Version 2.0 headers on every Java file
             - Diff budget: default 50 files / 2000 lines, hard max 100 files / 2000 lines

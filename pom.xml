@@ -14,7 +14,7 @@
     <packaging>jar</packaging>
     <name>ADK Java Maintainer Agent</name>
     <description>
-        Standalone Java 21 self-dogfooding OSS maintainer agent for tuannx/adk-java (upstream google/adk-java, read-only).
+        Standalone Java 21 self-dogfooding OSS maintainer agent for AIKitLLC/adk-java (upstream google/adk-java, read-only).
         Implements Google ADK Java agent/runner/session/toolset idioms, rul-codegraph MCP integration, sandboxed workspace tools,
         Meta Muse + OpenRouter/Gemini fallback LLM routing, 12 Vital + 2 Extended + 2 Custom Gates, and an inbound osm.* stdio MCP server.
     </description>
@@ -42,7 +42,7 @@
     </dependencies>
 
     <profiles>
-        <!-- Links directly to locally built tuannx/adk-java fork JARs installed via scripts/install-fork-adk-java.sh -->
+        <!-- Links directly to locally built AIKitLLC/adk-java fork JARs installed via scripts/install-fork-adk-java.sh -->
         <profile>
             <id>dogfood-fork</id>
             <dependencies>

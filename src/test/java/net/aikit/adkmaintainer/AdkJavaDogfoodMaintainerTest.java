@@ -39,7 +39,7 @@ class AdkJavaDogfoodMaintainerTest {
         var agent = new AdkRuntimeModel.LlmAgent(
                 "adk-java-maintainer",
                 DeepSeekFlashLlmClient.DEFAULT_MODEL,
-                "Maintain tuannx/adk-java",
+                "Maintain AIKitLLC/adk-java",
                 List.of(new AdkRuntimeModel.FunctionTool("probe", "Probe", args -> Map.of("ok", true)))
         );
         var runner = new AdkRuntimeModel.InMemoryRunner(agent, sessions);
